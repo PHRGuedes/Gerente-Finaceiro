@@ -1184,19 +1184,37 @@ export async function markPersonReceivablesPaidAction(params: {
 
 /**
  * Replica as assinaturas/recorrências ativas (installment_total = 1) para um ciclo de faturamento destino.
- * Ignora transações já lançadas no ciclo destino com a mesma descrição.
+ * Permite filtrar apenas as chaves selecionadas (descrição normalizada) e ignora transações já lançadas no ciclo destino.
  */
-export async function replicateRecurringSubscriptionsAction(targetCycleId: string) {
+export async function replicateRecurringSubscriptionsAction(
+  targetCycleId: string,
+  selectedKeys?: string[]
+) {
   const supabase = await createClient()
   const user = await getAuthenticatedUser(supabase)
 
-  // 1. Buscar todas as assinaturas do usuário (is_recurring = true e installment_total = 1)
+  const normalizedSelectedSet =
+    Array.isArray(selectedKeys)
+      ? new Set(selectedKeys.map((k) => k.trim().toLowerCase()).filter(Boolean))
+      : null
+
+  if (normalizedSelectedSet && normalizedSelectedSet.size === 0) {
+    return {
+      success: true,
+      count: 0,
+      message: 'Nenhuma assinatura selecionada para lançamento.',
+    }
+  }
+
+  // 1. Buscar todas as assinaturas do usuário ordenadas da mais recente para a mais antiga
   const { data: recurringTxs, error: fetchErr } = await supabase
     .from('transactions')
     .select('*')
     .eq('user_id', user.id)
     .eq('is_recurring', true)
     .eq('installment_total', 1)
+    .order('date', { ascending: false })
+    .order('created_at', { ascending: false })
 
   if (fetchErr) throw new Error(`Erro ao buscar assinaturas: ${fetchErr.message}`)
   if (!recurringTxs || recurringTxs.length === 0) {
@@ -1215,10 +1233,13 @@ export async function replicateRecurringSubscriptionsAction(targetCycleId: strin
     (existingInCycle || []).map((t) => t.description.trim().toLowerCase())
   )
 
-  // 3. Pegar apenas as assinaturas únicas por descrição que ainda NÃO estão no ciclo destino
+  // 3. Pegar apenas as assinaturas selecionadas (se informadas) e únicas que ainda NÃO estão no ciclo destino
   const toInsertMap = new Map<string, (typeof recurringTxs)[0]>()
   for (const tx of recurringTxs) {
     const key = tx.description.trim().toLowerCase()
+    if (normalizedSelectedSet && !normalizedSelectedSet.has(key)) {
+      continue
+    }
     if (!existingSet.has(key) && !toInsertMap.has(key)) {
       toInsertMap.set(key, tx)
     }

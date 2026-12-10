@@ -155,6 +155,19 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
     }
   }, [activeCycleTransactions])
 
+  // Pagamentos de fatura já efetuados via Pix neste ciclo (evita descontar duas vezes na previsão)
+  const invoicePaidInCycle = useMemo(() => {
+    return activeCycleTransactions
+      .filter(
+        (tx) =>
+          tx.type === 'expense' &&
+          tx.payment_method === 'pix' &&
+          (tx.description.startsWith('Pagamento de Fatura') ||
+            tx.description.startsWith('Pagamento Fatura Crédito'))
+      )
+      .reduce((acc, curr) => acc + Number(curr.amount), 0)
+  }, [activeCycleTransactions])
+
   // Notinhas pendentes do ciclo selecionado
   const activeReceivables = useMemo(() => {
     const pendingInCycle = allReceivables.filter(
@@ -172,6 +185,10 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
   const pendingNotinhasCount = allReceivables.filter((r) => r.status === 'pending').length
   const currentCreditTransactions = activeCycleTransactions.filter(
     (t) => t.payment_method === 'credit'
+  )
+  const allRecurringTransactions = useMemo(
+    () => transactions.filter((tx) => tx.is_recurring && tx.installment_total === 1),
+    [transactions]
   )
 
   return (
@@ -443,6 +460,7 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
               <div className="lg:col-span-2">
                 <TransactionList
                   transactions={activeCycleTransactions}
+                  allRecurringTransactions={allRecurringTransactions}
                   categories={categories}
                   cycleLabel={activeCycle.label}
                   cycleId={activeCycle.cycleId}
@@ -484,6 +502,7 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
             informalDebts={informalDebts.items}
             allReceivables={allReceivables}
             creditInvoiceTotal={activeCreditInvoice.total}
+            invoicePaidAmount={invoicePaidInCycle}
           />
         )}
 

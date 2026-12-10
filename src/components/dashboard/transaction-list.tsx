@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo, useTransition } from 'react'
+import React, { useState, useMemo } from 'react'
 import {
   Search,
   Edit2,
@@ -38,16 +38,13 @@ import {
   ChevronUp,
   CheckCircle2,
   AlertCircle,
-  Loader2,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
 import { Transaction, Category } from '@/types/finance'
-import {
-  deleteTransactionAction,
-  replicateRecurringSubscriptionsAction,
-} from '@/actions/finance'
+import { deleteTransactionAction } from '@/actions/finance'
+import { ReplicateSubscriptionsModal } from '@/components/dashboard/replicate-subscriptions-modal'
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Utensils,
@@ -71,6 +68,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
 
 interface TransactionListProps {
   transactions: Transaction[]
+  allRecurringTransactions?: Transaction[]
   categories: Category[]
   cycleLabel: string
   cycleId?: string
@@ -86,6 +84,7 @@ type SortOption = 'date_desc' | 'created_desc' | 'date_asc' | 'amount_desc' | 'a
 
 export function TransactionList({
   transactions,
+  allRecurringTransactions = [],
   categories,
   cycleLabel,
   cycleId,
@@ -104,7 +103,7 @@ export function TransactionList({
   const PREVIEW_LIMIT = 5
 
   // Estado para replicação de assinaturas
-  const [isPendingReplication, startReplicationTransition] = useTransition()
+  const [isReplicateModalOpen, setIsReplicateModalOpen] = useState(false)
   const [replicationFeedback, setReplicationFeedback] = useState<{
     type: 'success' | 'error' | 'info'
     message: string
@@ -277,32 +276,6 @@ export function TransactionList({
     } finally {
       setDeletingId(null)
     }
-  }
-
-  const handleReplicateSubscriptions = () => {
-    if (!cycleId) return
-    setReplicationFeedback(null)
-    startReplicationTransition(async () => {
-      try {
-        const res = await replicateRecurringSubscriptionsAction(cycleId)
-        if (res.count > 0) {
-          setReplicationFeedback({
-            type: 'success',
-            message: `${res.count} assinatura(s) lançada(s) com sucesso para o ciclo!`,
-          })
-        } else {
-          setReplicationFeedback({
-            type: 'info',
-            message: res.message || 'Todas as assinaturas cadastradas já estão neste ciclo.',
-          })
-        }
-      } catch (err: unknown) {
-        setReplicationFeedback({
-          type: 'error',
-          message: err instanceof Error ? err.message : 'Erro ao replicar assinaturas.',
-        })
-      }
-    })
   }
 
   const toggleCategoryCollapse = (catName: string) => {
@@ -510,16 +483,14 @@ export function TransactionList({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={isPendingReplication}
-                onClick={handleReplicateSubscriptions}
-                className="text-xs h-8 border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white flex items-center gap-1.5 shrink-0 transition-colors"
-                title="Lançar assinaturas recorrentes ativas para este ciclo"
+                onClick={() => {
+                  setReplicationFeedback(null)
+                  setIsReplicateModalOpen(true)
+                }}
+                className="text-xs h-9 border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                title="Escolher quais assinaturas recorrentes lançar neste ciclo"
               >
-                {isPendingReplication ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
-                )}
+                <RefreshCw className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                 <span>Lançar Assinaturas</span>
               </Button>
             )}
@@ -529,9 +500,9 @@ export function TransactionList({
                 size="sm"
                 variant="outline"
                 onClick={onOpenConciliateCsv}
-                className="text-xs h-8 border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white flex items-center gap-1 shrink-0 transition-colors"
+                className="text-xs h-9 border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                 <span className="hidden sm:inline">Conciliar CSV</span>
                 <span className="sm:hidden">CSV</span>
               </Button>
@@ -542,9 +513,9 @@ export function TransactionList({
                 size="sm"
                 variant="outline"
                 onClick={onOpenExportPdf}
-                className="text-xs h-8 border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white flex items-center gap-1 shrink-0 transition-colors"
+                className="text-xs h-9 border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
               >
-                <FileDown className="h-3.5 w-3.5 text-slate-400" />
+                <FileDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                 <span className="hidden sm:inline">Exportar PDF</span>
                 <span className="sm:hidden">PDF</span>
               </Button>
@@ -893,6 +864,19 @@ export function TransactionList({
           </div>
         )}
       </CardContent>
+
+      {cycleId && (
+        <ReplicateSubscriptionsModal
+          key={isReplicateModalOpen ? `replicate-${cycleId}` : 'replicate-closed'}
+          isOpen={isReplicateModalOpen}
+          onClose={() => setIsReplicateModalOpen(false)}
+          cycleId={cycleId}
+          cycleLabel={cycleLabel}
+          allRecurringTransactions={allRecurringTransactions}
+          currentCycleTransactions={transactions}
+          onSuccess={(message, type) => setReplicationFeedback({ type, message })}
+        />
+      )}
     </Card>
   )
 }

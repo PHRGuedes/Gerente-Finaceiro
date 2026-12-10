@@ -40,6 +40,7 @@ interface ForecastSimulatorProps {
   informalDebts: InformalDebt[]
   allReceivables: Receivable[]
   creditInvoiceTotal: number
+  invoicePaidAmount?: number
 }
 
 export function ForecastSimulator({
@@ -49,6 +50,7 @@ export function ForecastSimulator({
   informalDebts,
   allReceivables,
   creditInvoiceTotal,
+  invoicePaidAmount = 0,
 }: ForecastSimulatorProps) {
   const [isNewIncomeOpen, setIsNewIncomeOpen] = useState(false)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
@@ -57,6 +59,7 @@ export function ForecastSimulator({
   const [newAmount, setNewAmount] = useState('')
   const [newIsVariable, setNewIsVariable] = useState(false)
   const [newCategory, setNewCategory] = useState('Salário')
+  const [includeLongTermDebts, setIncludeLongTermDebts] = useState(false)
   const [loading, setLoading] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -90,10 +93,10 @@ export function ForecastSimulator({
   // Soma Total de Entradas Previstas
   const totalEntradasPrevistas = totalForecastIncomes + totalProjectedReceivables
 
-  // 4. Fatura de Crédito no Ciclo
-  const totalFaturaCredito = creditInvoiceTotal
+  // 4. Fatura de Crédito Pendente no Ciclo (desconta o que já foi pago via Pix no ciclo)
+  const totalFaturaCredito = Math.max(0, creditInvoiceTotal - invoicePaidAmount)
 
-  // Total de Saídas Previstas = Fatura em Formação
+  // Total de Saídas Previstas = Fatura em Formação ainda pendente
   const totalSaidasPrevistas = totalFaturaCredito
 
   // 5. Total de Dívidas Restantes (Geral e Próximos 30 Dias)
@@ -134,13 +137,16 @@ export function ForecastSimulator({
     )
   }, [dividasProximos30Dias])
 
+  const totalDividasSemPrazoOuLongo = Math.max(0, totalDividasRestantes - totalDividas30Dias)
+  const totalDividasAplicadas = includeLongTermDebts ? totalDividasRestantes : totalDividas30Dias
+
   // 6. CÁLCULO DA FÓRMULA EM TEMPO REAL:
-  // Saldo Atual + Receitas Previstas - Fatura = Saldo Livre (Antes de quitar dívidas)
+  // Saldo Atual + Receitas Previstas + Notinhas - Fatura Cartão = Saldo Livre (Antes de quitar dívidas)
   const saldoLivreAntesDividas =
     checkingBalance + totalEntradasPrevistas - totalSaidasPrevistas
 
-  // Saldo Livre Projetado (Após abater apenas dívidas com data nos próximos 30 dias)
-  const saldoLivreAposDividas = saldoLivreAntesDividas - totalDividas30Dias
+  // Saldo Livre Projetado (Após Cartão e Dívidas selecionadas)
+  const saldoLivreAposDividas = saldoLivreAntesDividas - totalDividasAplicadas
 
   // Ações de Receitas Previstas
   const handleToggleActive = async (item: ForecastItem) => {
@@ -218,22 +224,25 @@ export function ForecastSimulator({
               : 'border-rose-500/40 bg-gradient-to-b from-[#240e16] to-[#12080d]'
           }`}
         >
-          <CardHeader className="p-5 pb-2 flex flex-row items-center justify-between">
-            <div>
+          <CardHeader className="p-4 sm:p-5 pb-2 flex flex-row items-start justify-between gap-2">
+            <div className="min-w-0">
               <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
                 Saldo Livre Projetado (Antes de Dívidas)
               </span>
-              <span className="text-[11px] text-slate-400">
-                Saldo Atual + Receitas Previstas - Fatura
+              <span className="text-[11px] text-slate-400 block mt-0.5">
+                Saldo em Conta + Receitas + Notinhas − Fatura Cartão
               </span>
             </div>
-            <Badge variant={saldoLivreAntesDividas >= 0 ? 'success' : 'danger'}>
+            <Badge
+              variant={saldoLivreAntesDividas >= 0 ? 'success' : 'danger'}
+              className="whitespace-nowrap shrink-0"
+            >
               {saldoLivreAntesDividas >= 0 ? 'Superávit' : 'Déficit'}
             </Badge>
           </CardHeader>
-          <CardContent className="p-5 pt-1 space-y-2">
+          <CardContent className="p-4 sm:p-5 pt-1 space-y-2.5">
             <div
-              className={`text-3xl font-extrabold font-mono tracking-tight ${
+              className={`text-2xl sm:text-3xl font-extrabold font-mono tracking-tight ${
                 saldoLivreAntesDividas >= 0 ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
@@ -241,12 +250,20 @@ export function ForecastSimulator({
               {formatCurrency(saldoLivreAntesDividas)}
             </div>
             <p className="text-xs text-slate-300">
-              Disponível para lazer, reservas ou quitação de empréstimos informais.
+              Disponível após receitas, notinhas e pagamento do cartão de crédito.
             </p>
+            <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-400 font-mono">
+              <span>
+                Entradas: <strong className="text-emerald-300">{formatCurrency(checkingBalance + totalEntradasPrevistas)}</strong>
+              </span>
+              <span>
+                Cartão: <strong className="text-violet-300">− {formatCurrency(totalFaturaCredito)}</strong>
+              </span>
+            </div>
           </CardContent>
         </Card>
 
-        {/* Card 2: Saldo Livre Projetado (Após Quitar Dívidas Informais com data em até 30 dias) */}
+        {/* Card 2: Saldo Líquido Final (Após Dívidas e Cartão de Crédito) */}
         <Card
           className={`relative overflow-hidden border shadow-xl ${
             saldoLivreAposDividas >= 0
@@ -254,24 +271,27 @@ export function ForecastSimulator({
               : 'border-amber-500/40 bg-gradient-to-b from-[#241c0e] to-[#120e06]'
           }`}
         >
-          <CardHeader className="p-5 pb-2 flex flex-row items-center justify-between">
-            <div>
+          <CardHeader className="p-4 sm:p-5 pb-2 flex flex-row items-start justify-between gap-2">
+            <div className="min-w-0">
               <span className="text-xs font-bold text-cyan-300 uppercase tracking-wider block">
-                Saldo Líquido Final (Após Quitar Dívidas)
+                Saldo Líquido Final (Após Dívidas e Cartão)
               </span>
-              <span className="text-[11px] text-slate-400">
-                {totalDividas30Dias > 0
-                  ? `Abatendo dívidas com data em até 30 dias (${formatCurrency(totalDividas30Dias)})`
-                  : 'Nenhuma dívida com data para os próximos 30 dias'}
+              <span className="text-[11px] text-slate-400 block mt-0.5">
+                {totalDividasAplicadas > 0
+                  ? `Cartão (${formatCurrency(totalFaturaCredito)}) + Dívidas (${formatCurrency(totalDividasAplicadas)}) descontados`
+                  : `Cartão (${formatCurrency(totalFaturaCredito)}) descontado · Sem dívidas nos próx. 30 dias`}
               </span>
             </div>
-            <Badge variant={saldoLivreAposDividas >= 0 ? 'info' : 'warning'}>
+            <Badge
+              variant={saldoLivreAposDividas >= 0 ? 'info' : 'warning'}
+              className="whitespace-nowrap shrink-0"
+            >
               {saldoLivreAposDividas >= 0 ? 'Sobra Líquida' : 'Atenção ao Saldo'}
             </Badge>
           </CardHeader>
-          <CardContent className="p-5 pt-1 space-y-2">
+          <CardContent className="p-4 sm:p-5 pt-1 space-y-2.5">
             <div
-              className={`text-3xl font-extrabold font-mono tracking-tight ${
+              className={`text-2xl sm:text-3xl font-extrabold font-mono tracking-tight ${
                 saldoLivreAposDividas >= 0 ? 'text-cyan-300' : 'text-amber-400'
               }`}
             >
@@ -280,17 +300,30 @@ export function ForecastSimulator({
             </div>
             <p className="text-xs text-slate-300">
               {saldoLivreAposDividas >= 0
-                ? totalDividas30Dias > 0
-                  ? 'Você pode quitar as dívidas com vencimento nos próximos 30 dias e ainda manter saldo positivo!'
-                  : 'Nenhuma dívida com data para os próximos 30 dias. Saldo 100% livre!'
-                : 'Recomenda-se amortizar as dívidas dos próximos 30 dias em parcelas menores para não negativar.'}
+                ? totalDividasAplicadas > 0
+                  ? 'Sobra líquida após quitar a fatura do cartão e as dívidas selecionadas.'
+                  : 'Fatura do cartão já abatida. Nenhuma dívida com vencimento nos próximos 30 dias.'
+                : 'O saldo não cobre cartão + dívidas selecionadas de uma vez; avalie amortizar em partes.'}
             </p>
-            {totalDividasRestantes > totalDividas30Dias && (
-              <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-400">
-                <span>Dívidas sem data ou &gt; 30 dias:</span>
-                <span className="font-mono font-semibold text-slate-300">
-                  {formatCurrency(totalDividasRestantes - totalDividas30Dias)}
+            {totalDividasSemPrazoOuLongo > 0 && (
+              <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-400">
+                  Dívidas sem data ou &gt; 30d:{' '}
+                  <strong className="font-mono text-slate-200">
+                    {formatCurrency(totalDividasSemPrazoOuLongo)}
+                  </strong>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setIncludeLongTermDebts((prev) => !prev)}
+                  className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    includeLongTermDebts
+                      ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200'
+                      : 'bg-white/[0.04] border-white/[0.1] text-slate-300 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {includeLongTermDebts ? 'Descontando todas' : 'Simular abatendo'}
+                </button>
               </div>
             )}
           </CardContent>
@@ -298,33 +331,46 @@ export function ForecastSimulator({
       </div>
 
       {/* Detalhamento Passo a Passo da Fórmula */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
         {/* Saldo Atual */}
         <div className="p-3.5 rounded-xl bg-[#0e1624] border border-white/[0.06] space-y-1">
           <span className="text-slate-400 block text-[10px] uppercase font-bold">1. Saldo em Conta</span>
           <div className="font-bold font-mono text-emerald-400 text-base">{formatCurrency(checkingBalance)}</div>
-          <span className="text-[10px] text-slate-500">Pix disponível hoje</span>
+          <span className="text-[10px] text-slate-500 block">Pix disponível hoje</span>
         </div>
 
         {/* (+) Receitas Previstas */}
         <div className="p-3.5 rounded-xl bg-[#0e1624] border border-white/[0.06] space-y-1">
           <span className="text-slate-400 block text-[10px] uppercase font-bold">(+) Receitas Previstas</span>
           <div className="font-bold font-mono text-emerald-400 text-base">{formatCurrency(totalForecastIncomes)}</div>
-          <span className="text-[10px] text-slate-500">Salário, Poker, etc.</span>
+          <span className="text-[10px] text-slate-500 block">Salário, Poker, etc.</span>
         </div>
 
         {/* (+) Notinhas a Receber */}
         <div className="p-3.5 rounded-xl bg-[#0e1624] border border-white/[0.06] space-y-1">
           <span className="text-slate-400 block text-[10px] uppercase font-bold">(+) Notinhas do Mês</span>
           <div className="font-bold font-mono text-amber-400 text-base">{formatCurrency(totalProjectedReceivables)}</div>
-          <span className="text-[10px] text-slate-500">{projectedReceivables.length} parcela(s) a receber</span>
+          <span className="text-[10px] text-slate-500 block">{projectedReceivables.length} parcela(s) a receber</span>
         </div>
 
         {/* (-) Fatura Crédito */}
         <div className="p-3.5 rounded-xl bg-[#0e1624] border border-white/[0.06] space-y-1">
           <span className="text-slate-400 block text-[10px] uppercase font-bold">(-) Fatura Cartão</span>
           <div className="font-bold font-mono text-violet-400 text-base">{formatCurrency(totalFaturaCredito)}</div>
-          <span className="text-[10px] text-slate-500">Compras no crédito</span>
+          <span className="text-[10px] text-slate-500 block truncate">
+            {invoicePaidAmount > 0
+              ? `Total ${formatCurrency(creditInvoiceTotal)} · Pago ${formatCurrency(invoicePaidAmount)}`
+              : 'Compras no crédito'}
+          </span>
+        </div>
+
+        {/* (-) Dívidas */}
+        <div className="p-3.5 rounded-xl bg-[#0e1624] border border-white/[0.06] space-y-1 col-span-2 sm:col-span-1">
+          <span className="text-slate-400 block text-[10px] uppercase font-bold">(-) Dívidas</span>
+          <div className="font-bold font-mono text-cyan-400 text-base">{formatCurrency(totalDividasAplicadas)}</div>
+          <span className="text-[10px] text-slate-500 block">
+            {includeLongTermDebts ? 'Todas as dívidas ativas' : 'Vencimento em até 30d'}
+          </span>
         </div>
       </div>
 
@@ -433,13 +479,13 @@ export function ForecastSimulator({
                           >
                             {formatCurrency(Number(item.amount))}
                           </span>
-                          <Edit2 className="h-3 w-3 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <Edit2 className="h-3 w-3 text-slate-500 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity" />
                         </div>
                       )}
 
                       <button
                         onClick={() => handleDeleteItem(item.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-rose-400 transition-opacity"
+                        className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-slate-500 hover:text-rose-400 transition-opacity cursor-pointer"
                         title="Excluir"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
