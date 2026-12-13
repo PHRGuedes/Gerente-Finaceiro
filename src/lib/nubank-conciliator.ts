@@ -32,6 +32,9 @@ export interface ConciliationResult {
   paymentCount: number
   totalPaymentsAmount: number
   totalPendingAmount: number
+  totalCsvPurchases: number
+  totalSystemCredit: number
+  unmatchedSystemTransactions: Transaction[]
   items: ConciliatedItem[]
 }
 
@@ -61,16 +64,16 @@ export function parseCSVLine(line: string, delimiter: string = ','): string[] {
 
   for (let i = 0; i < line.length; i++) {
     const char = line[i]
-    if (char === '"' || char === "'") {
+    if (char === '"') {
       inQuotes = !inQuotes
     } else if (char === delimiter && !inQuotes) {
-      result.push(cur.replace(/^["']|["']$/g, '').trim())
+      result.push(cur.replace(/^"|"$/g, '').trim())
       cur = ''
     } else {
       cur += char
     }
   }
-  result.push(cur.replace(/^["']|["']$/g, '').trim())
+  result.push(cur.replace(/^"|"$/g, '').trim())
   return result
 }
 
@@ -179,12 +182,28 @@ export function normalizeDate(rawDate: string): string {
  */
 export function parseAndConciliateNubankCSV(
   csvContent: string,
-  existingTransactions: Transaction[]
+  existingTransactions: Transaction[],
+  options?: {
+    targetCycleId?: string
+    closingDay?: number
+  }
 ): ConciliationResult {
+  const closingDay = options?.closingDay || 4
+  const targetCycleId = options?.targetCycleId
+
   const lines = csvContent
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0)
+
+  const cycleCreditTxs = existingTransactions.filter((tx) => {
+    if (tx.type !== 'expense' || tx.payment_method !== 'credit') return false
+    if (!targetCycleId) return true
+    const txCycle = tx.billing_cycle || getCycleForDate(tx.date, closingDay)
+    return txCycle === targetCycleId
+  })
+
+  const totalSystemCredit = cycleCreditTxs.reduce((sum, tx) => sum + Number(tx.amount), 0)
 
   if (lines.length === 0) {
     return {
@@ -194,6 +213,9 @@ export function parseAndConciliateNubankCSV(
       paymentCount: 0,
       totalPaymentsAmount: 0,
       totalPendingAmount: 0,
+      totalCsvPurchases: 0,
+      totalSystemCredit,
+      unmatchedSystemTransactions: cycleCreditTxs,
       items: [],
     }
   }
@@ -237,13 +259,14 @@ export function parseAndConciliateNubankCSV(
     })
   }
 
-  // Filtrar apenas compras de crédito cadastradas no banco para cruzamento
-  const creditTxs = existingTransactions.filter((tx) => tx.payment_method === 'credit')
+  // Filtrar apenas compras de crédito do ciclo alvo (quando informado) para evitar falso match com ciclos anteriores
+  const creditTxs = cycleCreditTxs
   const matchedTxIds = new Set<string>()
 
   const conciliatedItems: ConciliatedItem[] = []
   let totalPayments = 0
   let totalPendingAmount = 0
+  let totalCsvPurchases = 0
 
   for (const item of rawItems) {
     // 1. Linhas de Pagamento Recebido (Baixa de fatura)
@@ -255,15 +278,17 @@ export function parseAndConciliateNubankCSV(
         suggestedName: 'Pagamento de Fatura Nubank',
         suggestedCategory: 'Contas',
         isThirdParty: false,
-        billingCycle: getCycleForDate(item.date),
+        billingCycle: targetCycleId || getCycleForDate(item.date, closingDay),
       })
       continue
     }
 
+    totalCsvPurchases += item.amount
+
     // 2. Cruzamento de Compras por VALOR DE REFERÊNCIA
-    // Geralmente a descrição do CSV (ex: 'PAG*Restaurante') não bate com o lançamento manual (ex: 'Almoço de domingo').
-    // Por isso, a correspondência prioritária é feita pelo VALOR EXATO no mesmo ciclo de fatura ou data aproximada.
-    const itemCycle = getCycleForDate(item.date)
+    // Parcelas no CSV do Nubank costumam vir com data do fechamento anterior (ex: 2026-12-04 na fatura 2027-01),
+    // então priorizamos sempre o targetCycleId selecionado no conciliador.
+    const itemCycle = targetCycleId || getCycleForDate(item.date, closingDay)
 
     let bestMatch: Transaction | null = null
     let bestScore = -1
@@ -276,6 +301,8 @@ export function parseAndConciliateNubankCSV(
       const amountMatches = Math.abs(txAmount - item.amount) < 0.03
       if (!amountMatches) continue
 
+      const txCycle = tx.billing_cycle || getCycleForDate(tx.date, closingDay)
+
       // Calcular proximidade de data em dias
       const csvTime = new Date(item.date).getTime()
       const txTime = new Date(tx.date).getTime()
@@ -285,7 +312,7 @@ export function parseAndConciliateNubankCSV(
       // - Prioridade 1: Mesmo ciclo de fatura (+1000 pts)
       // - Prioridade 2: Proximidade de data (+ até 100 pts)
       let score = 0
-      if (tx.billing_cycle && tx.billing_cycle === itemCycle) {
+      if (txCycle === itemCycle) {
         score += 1000
       }
       score += Math.max(0, 100 - diffDays)
@@ -318,8 +345,8 @@ export function parseAndConciliateNubankCSV(
         }
       }
 
-      // Permite matching se estiver no mesmo ciclo de fatura ou em até 40 dias de diferença
-      if (score > bestScore && (tx.billing_cycle === itemCycle || diffDays <= 45)) {
+      // Permite matching dentro do ciclo alvo ou em até 45 dias quando sem ciclo fixo
+      if (score > bestScore && (txCycle === itemCycle || (!targetCycleId && diffDays <= 45))) {
         bestScore = score
         bestMatch = tx
       }
@@ -351,7 +378,7 @@ export function parseAndConciliateNubankCSV(
         suggestedName: cleanName,
         suggestedCategory: guessedCat,
         isThirdParty: false,
-        billingCycle: getCycleForDate(item.date),
+        billingCycle: itemCycle,
         installmentCurrent: item.installmentCurrent,
         installmentTotal: item.installmentTotal,
       })
@@ -361,6 +388,9 @@ export function parseAndConciliateNubankCSV(
   const conciliatedCount = conciliatedItems.filter((i) => i.status === 'conciliated').length
   const pendingCount = conciliatedItems.filter((i) => i.status === 'pending_identification').length
   const paymentCount = conciliatedItems.filter((i) => i.status === 'payment_received').length
+  const unmatchedSystemTransactions = creditTxs
+    .filter((tx) => !matchedTxIds.has(tx.id))
+    .sort((a, b) => Number(b.amount) - Number(a.amount))
 
   return {
     totalItems: rawItems.length,
@@ -369,6 +399,9 @@ export function parseAndConciliateNubankCSV(
     paymentCount,
     totalPaymentsAmount: totalPayments,
     totalPendingAmount,
+    totalCsvPurchases,
+    totalSystemCredit,
+    unmatchedSystemTransactions,
     items: conciliatedItems,
   }
 }

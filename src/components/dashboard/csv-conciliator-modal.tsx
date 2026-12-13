@@ -59,7 +59,7 @@ export function CSVConciliatorModal({
   const [csvContent, setCsvContent] = useState<string>('')
   const [fileName, setFileName] = useState<string>('')
   const [result, setResult] = useState<ConciliationResult | null>(null)
-  const [activeTab, setActiveTab] = useState<'pending' | 'conciliated'>('pending')
+  const [activeTab, setActiveTab] = useState<'pending' | 'conciliated' | 'only_system'>('pending')
   
   // Lista de itens pendentes editáveis
   const [pendingItems, setPendingItems] = useState<
@@ -92,7 +92,10 @@ export function CSVConciliatorModal({
     setSuccessMessage(null)
 
     try {
-      const conciliation = parseAndConciliateNubankCSV(content, existingTransactions)
+      const conciliation = parseAndConciliateNubankCSV(content, existingTransactions, {
+        targetCycleId: currentCycleId,
+        closingDay,
+      })
       setResult(conciliation)
 
       // Inicializa os itens pendentes com campos editáveis
@@ -298,13 +301,26 @@ export function CSVConciliatorModal({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-xl bg-[#121827] border border-white/[0.06]">
                   <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Total no CSV
+                    Compras no CSV
                   </span>
-                  <span className="text-xl font-bold text-white mt-1 block">
-                    {result.totalItems}
+                  <span className="text-lg sm:text-xl font-bold text-white font-mono mt-1 block">
+                    {formatCurrency(result.totalCsvPurchases)}
                   </span>
                   <span className="text-[11px] text-slate-500 truncate block">
-                    {fileName}
+                    {result.totalItems - result.paymentCount} lançamentos • {fileName}
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-sky-950/20 border border-sky-500/20">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-sky-400 block">
+                    Fatura no Site
+                  </span>
+                  <span className="text-lg sm:text-xl font-bold text-sky-300 font-mono mt-1 block">
+                    {formatCurrency(result.totalSystemCredit)}
+                  </span>
+                  <span className="text-[11px] text-sky-400/80 block font-mono">
+                    Dif: {result.totalSystemCredit - result.totalCsvPurchases >= 0 ? '+' : ''}
+                    {formatCurrency(result.totalSystemCredit - result.totalCsvPurchases)}
                   </span>
                 </div>
 
@@ -312,7 +328,7 @@ export function CSVConciliatorModal({
                   <span className="text-[10px] font-medium uppercase tracking-wider text-emerald-400 block">
                     Já Conciliados (✅)
                   </span>
-                  <span className="text-xl font-bold text-emerald-400 mt-1 block">
+                  <span className="text-lg sm:text-xl font-bold text-emerald-400 mt-1 block">
                     {result.conciliatedCount}
                   </span>
                   <span className="text-[11px] text-emerald-500/80 block">
@@ -322,64 +338,54 @@ export function CSVConciliatorModal({
 
                 <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/20">
                   <span className="text-[10px] font-medium uppercase tracking-wider text-amber-400 block">
-                    Pendentes (⚠️)
+                    Pendentes no CSV (⚠️)
                   </span>
-                  <span className="text-xl font-bold text-amber-400 mt-1 block">
+                  <span className="text-lg sm:text-xl font-bold text-amber-400 mt-1 block">
                     {result.pendingCount}
                   </span>
                   <span className="text-[11px] text-amber-500/80 block">
                     {formatCurrency(result.totalPendingAmount)}
                   </span>
                 </div>
-
-                <div className="p-3 rounded-xl bg-violet-950/20 border border-violet-500/20">
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-violet-400 block">
-                    Pagamento Recebido
-                  </span>
-                  <span className="text-xl font-bold text-violet-300 mt-1 block">
-                    {result.paymentCount}
-                  </span>
-                  <span className="text-[11px] text-violet-400/80 block">
-                    {formatCurrency(result.totalPaymentsAmount)}
-                  </span>
-                </div>
               </div>
 
-              {/* Alerta de Linha de Pagamento de Fatura Detectada */}
-              {result.paymentCount > 0 && (
-                <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-start gap-2.5 text-xs text-violet-200">
-                  <Info className="h-4 w-4 text-violet-400 shrink-0 mt-0.5" />
-                  <div>
-                    <strong>Pagamento de fatura detectado ({formatCurrency(result.totalPaymentsAmount)}):</strong> O sistema identificou baixas de fatura no CSV. Pagamentos de fatura são movimentações no Saldo Principal e não entram como novas despesas de crédito para evitar cobrança duplicada.
-                  </div>
-                </div>
-              )}
-
-              {/* Abas: Pendentes de Identificação vs Já Conciliados */}
-              <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
-                <div className="flex items-center gap-2">
+              {/* Abas: Pendentes de Identificação vs Já Conciliados vs Só no Site */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
                   <button
                     onClick={() => setActiveTab('pending')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                    className={`h-9 px-3 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                       activeTab === 'pending'
                         ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                    Pendentes de Identificação ({pendingItems.length})
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                    Pendentes ({pendingItems.length})
                   </button>
 
                   <button
                     onClick={() => setActiveTab('conciliated')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                    className={`h-9 px-3 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                       activeTab === 'conciliated'
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    Já Conciliados ({result.conciliatedCount})
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                    Conciliados ({result.conciliatedCount})
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab('only_system')}
+                    className={`h-9 px-3 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTab === 'only_system'
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Info className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                    Só no Site ({result.unmatchedSystemTransactions.length})
                   </button>
                 </div>
 
@@ -390,7 +396,7 @@ export function CSVConciliatorModal({
                     setResult(null)
                     setPendingItems([])
                   }}
-                  className="text-xs text-slate-400 hover:text-white h-7"
+                  className="text-xs text-slate-400 hover:text-white h-9 whitespace-nowrap shrink-0 self-start sm:self-auto"
                 >
                   <RefreshCw className="h-3 w-3 mr-1" />
                   Novo Arquivo
@@ -586,6 +592,56 @@ export function CSVConciliatorModal({
                           </div>
                         </div>
                       ))
+                  )}
+                </div>
+              )}
+
+              {/* CONTEÚDO: TAB SÓ NO SITE (DIFERENÇA DE ITENS QUE NÃO ESTÃO NO CSV) */}
+              {activeTab === 'only_system' && (
+                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200 flex items-start gap-2">
+                    <Info className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>
+                      Estes lançamentos estão somando na fatura do site, mas <strong>não</strong> apareceram no CSV exportado (ex: assinaturas futuras já lançadas, lançamentos duplicados ou valores diferentes).
+                    </span>
+                  </div>
+
+                  {result.unmatchedSystemTransactions.length === 0 ? (
+                    <div className="py-8 text-center text-slate-400 text-xs">
+                      Todos os lançamentos de crédito deste ciclo no site constam no CSV!
+                    </div>
+                  ) : (
+                    result.unmatchedSystemTransactions.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="p-3 rounded-xl bg-[#0e1624] border border-rose-500/20 text-xs flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-white truncate max-w-[200px] sm:max-w-[300px]">
+                              {tx.description}
+                            </span>
+                            {tx.is_recurring && (
+                              <Badge className="bg-sky-500/10 text-sky-300 border-sky-500/30 text-[10px] whitespace-nowrap shrink-0">
+                                Assinatura
+                              </Badge>
+                            )}
+                            {tx.installment_total > 1 && (
+                              <Badge className="bg-white/[0.06] text-slate-300 border-white/[0.1] text-[10px] font-mono whitespace-nowrap shrink-0">
+                                {tx.installment_current}/{tx.installment_total}
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-400 block">
+                            {formatDate(tx.date)} • {tx.category}
+                            {tx.is_third_party && tx.debtor_name ? ` • Notinha: ${tx.debtor_name}` : ''}
+                          </span>
+                        </div>
+                        <span className="font-bold text-rose-300 font-mono text-sm whitespace-nowrap shrink-0">
+                          {formatCurrency(Number(tx.amount))}
+                        </span>
+                      </div>
+                    ))
                   )}
                 </div>
               )}
