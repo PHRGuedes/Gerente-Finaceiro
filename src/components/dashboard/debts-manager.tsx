@@ -311,7 +311,7 @@ export function DebtsManager({ debts, checkingBalance }: DebtsManagerProps) {
       </div>
 
       {/* Grid de Cards Individuais de Dívidas (ex: Vô) */}
-      <Card className="border-white/[0.08] bg-[#0c101a]/70 backdrop-blur-xl">
+      <Card className="border-white/[0.08] bg-[#0c101a]/95">
         <CardHeader className="p-5 pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>

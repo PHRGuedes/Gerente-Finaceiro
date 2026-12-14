@@ -1,42 +1,23 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useCallback } from 'react'
+import dynamic from 'next/dynamic'
 import {
   Wallet,
   PlusCircle,
-  CreditCard,
-  QrCode,
-  ArrowRight,
-  TrendingDown,
   TrendingUp,
   LayoutDashboard,
   Users,
-  Layers,
   HandCoins,
-  CalendarDays,
-  Spade,
   LogOut,
-  User as UserIcon,
   ChevronLeft,
   ChevronRight,
   RotateCcw,
 } from 'lucide-react'
 import { signOutAction } from '@/actions/auth'
-import { Button } from '@/components/ui/button'
 import { HeaderStats } from '@/components/dashboard/header-stats'
 import { TransactionList } from '@/components/dashboard/transaction-list'
 import { CategoryChart } from '@/components/dashboard/category-chart'
-import { ReceivablesSection } from '@/components/dashboard/receivables-section'
-import { DebtsManager } from '@/components/dashboard/debts-manager'
-import { ForecastSimulator } from '@/components/dashboard/forecast-simulator'
-import { PokerSection } from '@/components/dashboard/poker-section'
-import { NewTransactionModal } from '@/components/dashboard/new-transaction-modal'
-import { PayInvoiceModal } from '@/components/dashboard/pay-invoice-modal'
-import { SettleReceivableModal } from '@/components/dashboard/settle-receivable-modal'
-import { AmortizeDebtModal } from '@/components/dashboard/amortize-debt-modal'
-import { CSVConciliatorModal } from '@/components/dashboard/csv-conciliator-modal'
-import { ExportPdfModal } from '@/components/dashboard/export-pdf-modal'
-import { ProfileModal } from '@/components/dashboard/profile-modal'
 import { BillingCycleInfo, addMonthsToCycle, getCycleForDate } from '@/lib/billing'
 import {
   Transaction,
@@ -44,38 +25,64 @@ import {
   Receivable,
   InformalDebt,
   ForecastItem,
-  AccountBalance,
-  PokerEntry,
 } from '@/types/finance'
 
-export type ActiveTab = 'overview' | 'notinhas' | 'forecast' | 'debts' | 'poker'
+// Carregamento sob demanda de abas secundárias e modais pesados (exclui jspdf e formulários do bundle inicial)
+const ReceivablesSection = dynamic(
+  () => import('@/components/dashboard/receivables-section').then((m) => m.ReceivablesSection),
+  { ssr: false }
+)
+const DebtsManager = dynamic(
+  () => import('@/components/dashboard/debts-manager').then((m) => m.DebtsManager),
+  { ssr: false }
+)
+const ForecastSimulator = dynamic(
+  () => import('@/components/dashboard/forecast-simulator').then((m) => m.ForecastSimulator),
+  { ssr: false }
+)
+const NewTransactionModal = dynamic(
+  () => import('@/components/dashboard/new-transaction-modal').then((m) => m.NewTransactionModal),
+  { ssr: false }
+)
+const PayInvoiceModal = dynamic(
+  () => import('@/components/dashboard/pay-invoice-modal').then((m) => m.PayInvoiceModal),
+  { ssr: false }
+)
+const SettleReceivableModal = dynamic(
+  () => import('@/components/dashboard/settle-receivable-modal').then((m) => m.SettleReceivableModal),
+  { ssr: false }
+)
+const AmortizeDebtModal = dynamic(
+  () => import('@/components/dashboard/amortize-debt-modal').then((m) => m.AmortizeDebtModal),
+  { ssr: false }
+)
+const CSVConciliatorModal = dynamic(
+  () => import('@/components/dashboard/csv-conciliator-modal').then((m) => m.CSVConciliatorModal),
+  { ssr: false }
+)
+const ExportPdfModal = dynamic(
+  () => import('@/components/dashboard/export-pdf-modal').then((m) => m.ExportPdfModal),
+  { ssr: false }
+)
+const ProfileModal = dynamic(
+  () => import('@/components/dashboard/profile-modal').then((m) => m.ProfileModal),
+  { ssr: false }
+)
+
+export type ActiveTab = 'overview' | 'notinhas' | 'forecast' | 'debts'
 
 interface DashboardShellProps {
   initialData: {
     checkingBalance: number
     billingCycle: BillingCycleInfo
-    creditInvoice: {
-      total: number
-      ownExpense: number
-      thirdPartyExpense: number
-    }
-    fixedObligations: {
-      total: number
-      items: ForecastItem[]
-    }
     informalDebts: {
       totalRemaining: number
       items: InformalDebt[]
-    }
-    receivables: {
-      totalPending: number
-      items: Receivable[]
     }
     allReceivables: Receivable[]
     allForecastItems: ForecastItem[]
     transactions: Transaction[]
     categories: Category[]
-    pokerEntries?: PokerEntry[]
     currentUser?: {
       id: string
       email: string
@@ -106,7 +113,6 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
     allForecastItems,
     transactions,
     categories,
-    pokerEntries = [],
     currentUser,
   } = initialData
 
@@ -182,19 +188,36 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
     }
   }, [allReceivables, activeCycle.cycleId])
 
-  const pendingNotinhasCount = allReceivables.filter((r) => r.status === 'pending').length
-  const currentCreditTransactions = activeCycleTransactions.filter(
-    (t) => t.payment_method === 'credit'
+  const currentCreditTransactions = useMemo(
+    () => activeCycleTransactions.filter((t) => t.payment_method === 'credit'),
+    [activeCycleTransactions]
   )
   const allRecurringTransactions = useMemo(
     () => transactions.filter((tx) => tx.is_recurring && tx.installment_total === 1),
     [transactions]
   )
 
+  const handleOpenPayInvoice = useCallback(() => setIsPayInvoiceOpen(true), [])
+  const handleOpenNewTx = useCallback(() => {
+    setEditingTransaction(null)
+    setIsNewTxOpen(true)
+  }, [])
+  const handleEditTx = useCallback((tx: Transaction) => {
+    setEditingTransaction(tx)
+    setIsNewTxOpen(true)
+  }, [])
+  const handleOpenAmortizeDebt = useCallback((debt: InformalDebt) => {
+    setSelectedDebt(debt)
+    setActiveTab('debts')
+  }, [])
+  const handleGoNotinhas = useCallback(() => setActiveTab('notinhas'), [])
+  const handleOpenCsv = useCallback(() => setIsCsvModalOpen(true), [])
+  const handleOpenPdf = useCallback(() => setIsPdfModalOpen(true), [])
+
   return (
-    <div className="min-h-screen bg-[#07090e] bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(16,185,129,0.07),rgba(255,255,255,0))] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col">
       {/* Top Navbar */}
-      <header className="border-b border-white/[0.06] bg-[#0c101a]/90 backdrop-blur-xl sticky top-0 z-40">
+      <header className="border-b border-white/[0.06] bg-[#0c101a]/95 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 lg:gap-4">
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-emerald-500 via-teal-400 to-cyan-500 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
@@ -256,18 +279,6 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
               <HandCoins className="h-3.5 w-3.5 shrink-0" />
               <span>Dívidas</span>
             </button>
-
-            <button
-              onClick={() => setActiveTab('poker')}
-              className={`h-9 px-3.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all border ${
-                activeTab === 'poker'
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold shadow-sm'
-                  : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
-              }`}
-            >
-              <Spade className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-              <span>Poker</span>
-            </button>
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -285,7 +296,7 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
               <div className="flex items-center gap-1.5 px-1.5">
                 <span
                   className={`h-2 w-2 rounded-full shrink-0 ${
-                    cycleOffset === 0 ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    cycleOffset === 0 ? 'bg-emerald-400' : 'bg-amber-400'
                   }`}
                 />
                 <span className="hidden 2xl:inline">{activeCycle.label}</span>
@@ -440,18 +451,12 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
               creditInvoice={activeCreditInvoice}
               informalDebts={informalDebts}
               receivables={activeReceivables}
-              onOpenPayInvoice={() => setIsPayInvoiceOpen(true)}
-              onOpenNewTransaction={() => {
-                setEditingTransaction(null)
-                setIsNewTxOpen(true)
-              }}
-              onOpenAmortizeDebt={(debt) => {
-                setSelectedDebt(debt)
-                setActiveTab('debts')
-              }}
-              onOpenSettleReceivable={() => setActiveTab('notinhas')}
-              onOpenConciliateCsv={() => setIsCsvModalOpen(true)}
-              onOpenExportPdf={() => setIsPdfModalOpen(true)}
+              onOpenPayInvoice={handleOpenPayInvoice}
+              onOpenNewTransaction={handleOpenNewTx}
+              onOpenAmortizeDebt={handleOpenAmortizeDebt}
+              onOpenSettleReceivable={handleGoNotinhas}
+              onOpenConciliateCsv={handleOpenCsv}
+              onOpenExportPdf={handleOpenPdf}
             />
 
             {/* 2. Grid com Listagem e Gráfico de Categorias */}
@@ -464,12 +469,9 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
                   categories={categories}
                   cycleLabel={activeCycle.label}
                   cycleId={activeCycle.cycleId}
-                  onOpenConciliateCsv={() => setIsCsvModalOpen(true)}
-                  onOpenExportPdf={() => setIsPdfModalOpen(true)}
-                  onEditTransaction={(tx) => {
-                    setEditingTransaction(tx)
-                    setIsNewTxOpen(true)
-                  }}
+                  onOpenConciliateCsv={handleOpenCsv}
+                  onOpenExportPdf={handleOpenPdf}
+                  onEditTransaction={handleEditTx}
                 />
               </div>
 
@@ -513,19 +515,14 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
             checkingBalance={checkingBalance}
           />
         )}
-
-        {/* ABA: TRACKER & BANKROLL DE POKER INDEPENDENTE */}
-        {activeTab === 'poker' && (
-          <PokerSection entries={pokerEntries} />
-        )}
       </main>
 
       {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA NO CELULAR (ESTILO APP DE BANCO) */}
       <nav
         aria-label="Navegação Mobile"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0b0f19]/95 backdrop-blur-xl border-t border-white/[0.08] px-2 py-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.6)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0b0f19]/98 border-t border-white/[0.08] px-2 py-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
       >
-        <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
+        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -577,88 +574,87 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
             <HandCoins className="h-4 w-4 mb-0.5 shrink-0" />
             <span className="text-[10px] leading-tight whitespace-nowrap">Dívidas</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('poker')}
-            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all active:scale-95 ${
-              activeTab === 'poker'
-                ? 'bg-emerald-500/20 text-emerald-300 font-bold'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Spade className="h-4 w-4 mb-0.5 text-emerald-400 shrink-0" />
-            <span className="text-[10px] leading-tight whitespace-nowrap">Poker</span>
-          </button>
         </div>
       </nav>
 
-      {/* Modals Globais */}
-      <NewTransactionModal
-        key={editingTransaction?.id || (isNewTxOpen ? `new-tx-${activeCycle.cycleId}` : 'closed-tx')}
-        isOpen={isNewTxOpen}
-        onClose={() => {
-          setIsNewTxOpen(false)
-          setEditingTransaction(null)
-        }}
-        categories={categories}
-        editingTransaction={editingTransaction}
-        currentCycleId={activeCycle.cycleId}
-        currentCycleLabel={activeCycle.label}
-        closingDay={activeCycle.closingDay}
-      />
+      {/* Modals Globais (carregados sob demanda apenas quando abertos) */}
+      {isNewTxOpen && (
+        <NewTransactionModal
+          key={editingTransaction?.id || `new-tx-${activeCycle.cycleId}`}
+          isOpen={isNewTxOpen}
+          onClose={() => {
+            setIsNewTxOpen(false)
+            setEditingTransaction(null)
+          }}
+          categories={categories}
+          editingTransaction={editingTransaction}
+          currentCycleId={activeCycle.cycleId}
+          currentCycleLabel={activeCycle.label}
+          closingDay={activeCycle.closingDay}
+        />
+      )}
 
-      <PayInvoiceModal
-        isOpen={isPayInvoiceOpen}
-        onClose={() => setIsPayInvoiceOpen(false)}
-        cycleId={activeCycle.cycleId}
-        cycleLabel={activeCycle.label}
-        checkingBalance={checkingBalance}
-        invoiceTotal={activeCreditInvoice.total}
-        ownExpense={activeCreditInvoice.ownExpense}
-        thirdPartyExpense={activeCreditInvoice.thirdPartyExpense}
-      />
+      {isPayInvoiceOpen && (
+        <PayInvoiceModal
+          isOpen={isPayInvoiceOpen}
+          onClose={() => setIsPayInvoiceOpen(false)}
+          cycleId={activeCycle.cycleId}
+          cycleLabel={activeCycle.label}
+          checkingBalance={checkingBalance}
+          invoiceTotal={activeCreditInvoice.total}
+          ownExpense={activeCreditInvoice.ownExpense}
+          thirdPartyExpense={activeCreditInvoice.thirdPartyExpense}
+        />
+      )}
 
-      <SettleReceivableModal
-        receivable={selectedReceivable}
-        onClose={() => setSelectedReceivable(null)}
-      />
+      {selectedReceivable && (
+        <SettleReceivableModal
+          receivable={selectedReceivable}
+          onClose={() => setSelectedReceivable(null)}
+        />
+      )}
 
-      <AmortizeDebtModal
-        debt={selectedDebt}
-        onClose={() => setSelectedDebt(null)}
-        checkingBalance={checkingBalance}
-      />
+      {selectedDebt && (
+        <AmortizeDebtModal
+          debt={selectedDebt}
+          onClose={() => setSelectedDebt(null)}
+          checkingBalance={checkingBalance}
+        />
+      )}
 
-      {/* Etapa 6: Conciliador de CSV do Nubank */}
-      <CSVConciliatorModal
-        isOpen={isCsvModalOpen}
-        onClose={() => setIsCsvModalOpen(false)}
-        existingTransactions={transactions}
-        categories={categories}
-        currentCycleId={activeCycle.cycleId}
-        currentCycleLabel={activeCycle.label}
-        closingDay={activeCycle.closingDay}
-      />
+      {isCsvModalOpen && (
+        <CSVConciliatorModal
+          isOpen={isCsvModalOpen}
+          onClose={() => setIsCsvModalOpen(false)}
+          existingTransactions={transactions}
+          categories={categories}
+          currentCycleId={activeCycle.cycleId}
+          currentCycleLabel={activeCycle.label}
+          closingDay={activeCycle.closingDay}
+        />
+      )}
 
-      {/* Etapa 6: Exportação de Fatura em PDF */}
-      <ExportPdfModal
-        isOpen={isPdfModalOpen}
-        onClose={() => setIsPdfModalOpen(false)}
-        cycle={activeCycle}
-        creditTransactions={currentCreditTransactions}
-        totals={{
-          general: activeCreditInvoice.total,
-          ownExpense: activeCreditInvoice.ownExpense,
-          thirdParty: activeCreditInvoice.thirdPartyExpense,
-        }}
-      />
-      {/* Modal de Personalização de Perfil */}
-      <ProfileModal
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        currentUser={currentUser}
-      />
+      {isPdfModalOpen && (
+        <ExportPdfModal
+          isOpen={isPdfModalOpen}
+          onClose={() => setIsPdfModalOpen(false)}
+          cycle={activeCycle}
+          creditTransactions={currentCreditTransactions}
+          totals={{
+            general: activeCreditInvoice.total,
+            ownExpense: activeCreditInvoice.ownExpense,
+            thirdParty: activeCreditInvoice.thirdPartyExpense,
+          }}
+        />
+      )}
+
+      {isProfileOpen && (
+        <ProfileModal
+          isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          currentUser={currentUser}
+        />
+      )}
     </div>
   )
 }

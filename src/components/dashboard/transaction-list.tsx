@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, memo } from 'react'
+import dynamic from 'next/dynamic'
 import {
   Search,
   Edit2,
@@ -44,7 +45,14 @@ import { Button } from '@/components/ui/button'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
 import { Transaction, Category } from '@/types/finance'
 import { deleteTransactionAction } from '@/actions/finance'
-import { ReplicateSubscriptionsModal } from '@/components/dashboard/replicate-subscriptions-modal'
+
+const ReplicateSubscriptionsModal = dynamic(
+  () =>
+    import('@/components/dashboard/replicate-subscriptions-modal').then(
+      (m) => m.ReplicateSubscriptionsModal
+    ),
+  { ssr: false }
+)
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Utensils,
@@ -82,7 +90,7 @@ type QuickFilterType = 'all' | 'own' | 'third_party' | 'recurring' | 'installmen
 type ViewMode = 'list' | 'category'
 type SortOption = 'date_desc' | 'created_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'
 
-export function TransactionList({
+export const TransactionList = memo(function TransactionList({
   transactions,
   allRecurringTransactions = [],
   categories,
@@ -448,7 +456,7 @@ export function TransactionList({
   }
 
   return (
-    <Card className="border-white/[0.08] bg-[#0c101a]/70 backdrop-blur-xl">
+    <Card className="border-white/[0.08] bg-[#0c101a]/95">
       <CardHeader className="p-4 sm:p-5 pb-3 space-y-3">
         {/* Cabeçalho Principal: Título + Ações Gerais */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -865,9 +873,9 @@ export function TransactionList({
         )}
       </CardContent>
 
-      {cycleId && (
+      {cycleId && isReplicateModalOpen && (
         <ReplicateSubscriptionsModal
-          key={isReplicateModalOpen ? `replicate-${cycleId}` : 'replicate-closed'}
+          key={`replicate-${cycleId}`}
           isOpen={isReplicateModalOpen}
           onClose={() => setIsReplicateModalOpen(false)}
           cycleId={cycleId}
@@ -879,4 +887,4 @@ export function TransactionList({
       )}
     </Card>
   )
-}
+})

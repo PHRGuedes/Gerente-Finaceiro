@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useState, memo } from 'react'
 import {
   PieChart,
   TrendingDown,
@@ -48,7 +48,7 @@ interface CategoryChartProps {
   categories: Category[]
 }
 
-export function CategoryChart({ transactions, categories }: CategoryChartProps) {
+export const CategoryChart = memo(function CategoryChart({ transactions, categories }: CategoryChartProps) {
   const [viewMode, setViewMode] = useState<'own' | 'all'>('own')
   const [isExpanded, setIsExpanded] = useState(false)
   const PREVIEW_LIMIT = 4
@@ -110,7 +110,7 @@ export function CategoryChart({ transactions, categories }: CategoryChartProps) 
   const hasMore = categoryStats.length > PREVIEW_LIMIT
 
   return (
-    <Card className="border-white/[0.08] bg-[#0c101a]/70 backdrop-blur-xl h-full flex flex-col justify-between">
+    <Card className="border-white/[0.08] bg-[#0c101a]/95 h-full flex flex-col justify-between">
       <CardHeader className="p-4 sm:p-5 pb-3 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -271,4 +271,4 @@ export function CategoryChart({ transactions, categories }: CategoryChartProps) 
       </CardContent>
     </Card>
   )
-}
+})

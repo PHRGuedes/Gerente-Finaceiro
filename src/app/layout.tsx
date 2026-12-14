@@ -25,7 +25,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: 'Controle Financeiro Pessoal',
   description:
-    'Sistema moderno de controle financeiro pessoal, despesas, cartões, notinhas de terceiros, dívidas e tracker de poker.',
+    'Sistema moderno de controle financeiro pessoal, despesas, cartões, notinhas de terceiros, previsão e dívidas.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,

@@ -80,7 +80,7 @@ export function PwaInstallPrompt() {
   }
 
   return (
-    <div className="fixed bottom-22 sm:bottom-6 left-3.5 right-3.5 sm:left-auto sm:right-6 z-50 max-w-sm bg-[#0c101a]/95 border border-emerald-500/40 rounded-2xl p-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3 animate-in slide-in-from-bottom duration-300">
+    <div className="fixed bottom-22 sm:bottom-6 left-3.5 right-3.5 sm:left-auto sm:right-6 z-50 max-w-sm bg-[#0c101a]/95 border border-emerald-500/40 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-3 animate-in slide-in-from-bottom duration-200">
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0 shadow-sm">
           <Smartphone className="h-4 w-4" />

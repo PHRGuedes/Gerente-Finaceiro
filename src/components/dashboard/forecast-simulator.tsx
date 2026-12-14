@@ -377,7 +377,7 @@ export function ForecastSimulator({
       {/* Grid com a Tabela Editável de Receitas Previstas e Notinhas do Ciclo */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* TABELA EDITÁVEL DE RECEITAS PREVISTAS (2 Colunas) */}
-        <Card className="lg:col-span-2 border-white/[0.08] bg-[#0c101a]/70 backdrop-blur-xl">
+        <Card className="lg:col-span-2 border-white/[0.08] bg-[#0c101a]/95">
           <CardHeader className="p-5 pb-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -506,7 +506,7 @@ export function ForecastSimulator({
         </Card>
 
         {/* NOTINHAS PENDENTES QUE ENTRAM NO CICLO (1 Coluna) */}
-        <Card className="border-amber-500/20 bg-[#0c101a]/70 backdrop-blur-xl">
+        <Card className="border-amber-500/20 bg-[#0c101a]/95">
           <CardHeader className="p-5 pb-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">

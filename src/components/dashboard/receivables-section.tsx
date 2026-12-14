@@ -334,7 +334,7 @@ export function ReceivablesSection({
       </div>
 
       {/* Seção Principal: Controles e Tabela/Cards de Notinhas */}
-      <Card className="border-white/[0.08] bg-[#0c101a]/70 backdrop-blur-xl">
+      <Card className="border-white/[0.08] bg-[#0c101a]/95">
         <CardHeader className="p-5 pb-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
