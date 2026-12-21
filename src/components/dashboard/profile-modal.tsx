@@ -16,9 +16,11 @@ import {
   Mail,
   Sparkles,
   CreditCard,
-  Calendar,
+  Tag,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Category } from '@/types/finance'
+import { CategoriesManager } from '@/components/dashboard/categories-manager'
 import {
   updateProfileNameAndAvatarAction,
   updatePasswordAction,
@@ -27,6 +29,7 @@ import {
 interface ProfileModalProps {
   isOpen: boolean
   onClose: () => void
+  categories: Category[]
   currentUser?: {
     id: string
     email: string
@@ -36,7 +39,7 @@ interface ProfileModalProps {
   }
 }
 
-type TabType = 'profile' | 'security'
+type TabType = 'profile' | 'security' | 'categories'
 
 const PRESET_AVATARS = [
   '💼',
@@ -54,6 +57,7 @@ const PRESET_AVATARS = [
 export function ProfileModal({
   isOpen,
   onClose,
+  categories,
   currentUser,
 }: ProfileModalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('profile')
@@ -225,7 +229,7 @@ export function ProfileModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-[#0c101a] border border-white/10 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 my-auto">
+      <div className="bg-[#0c101a] border border-white/10 rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 my-auto">
         {/* Cabeçalho do Modal */}
         <div className="p-4 sm:p-5 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -234,10 +238,10 @@ export function ProfileModal({
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-white">
-                Personalização de Perfil
+                Configurações da Conta
               </h3>
               <p className="text-[11px] text-slate-400">
-                Altere seu nome, foto de perfil e senha de acesso
+                Perfil, senha de acesso e suas categorias personalizadas
               </p>
             </div>
           </div>
@@ -251,29 +255,41 @@ export function ProfileModal({
         </div>
 
         {/* Abas de Navegação */}
-        <div className="flex border-b border-white/[0.08] px-4 pt-2 gap-2 bg-[#090d15]">
+        <div className="flex border-b border-white/[0.08] px-4 pt-2 gap-1.5 bg-[#090d15] overflow-x-auto scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`h-9 pb-2 px-3 text-xs font-medium border-b-2 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'profile'
                 ? 'border-emerald-400 text-emerald-300 font-semibold'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <User className="h-3.5 w-3.5" />
+            <User className="h-3.5 w-3.5 shrink-0" />
             <span>Dados & Foto</span>
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('categories')}
+            className={`h-9 pb-2 px-3 text-xs font-medium border-b-2 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'categories'
+                ? 'border-emerald-400 text-emerald-300 font-semibold'
+                : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <Tag className="h-3.5 w-3.5 shrink-0" />
+            <span>Categorias</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('security')}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`h-9 pb-2 px-3 text-xs font-medium border-b-2 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'security'
                 ? 'border-emerald-400 text-emerald-300 font-semibold'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             <span>Alterar Senha</span>
           </button>
         </div>
@@ -471,7 +487,12 @@ export function ProfileModal({
           </form>
         )}
 
-        {/* Conteúdo da Aba 2: Segurança & Senha */}
+        {/* Conteúdo da Aba 2: Categorias */}
+        {activeTab === 'categories' && (
+          <CategoriesManager categories={categories} />
+        )}
+
+        {/* Conteúdo da Aba 3: Segurança & Senha */}
         {activeTab === 'security' && (
           <form onSubmit={handleSavePassword} className="p-4 sm:p-5 space-y-4">
             {passwordFeedback && (

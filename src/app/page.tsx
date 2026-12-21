@@ -64,7 +64,7 @@ export default async function DashboardPage() {
     supabase
       .from('categories')
       .select('*')
-      .or(`user_id.is.null,user_id.eq.${user.id}`)
+      .eq('user_id', user.id)
       .order('name', { ascending: true }),
   ])
 

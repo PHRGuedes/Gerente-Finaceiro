@@ -4,44 +4,13 @@ import React, { useMemo, useState, memo } from 'react'
 import {
   PieChart,
   TrendingDown,
-  Tag,
-  Utensils,
-  Gamepad2,
-  Tv,
-  Receipt,
-  Spade,
-  HeartPulse,
-  Shirt,
-  Crosshair,
-  Sparkles,
-  Car,
-  HandCoins,
-  Gift,
-  Users,
-  MoreHorizontal,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { formatCurrency } from '@/lib/utils'
+import { getCategoryIcon } from '@/lib/category-icons'
 import { Transaction, Category } from '@/types/finance'
-
-const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
-  Utensils,
-  Gamepad2,
-  Tv,
-  Receipt,
-  Spade,
-  HeartPulse,
-  Shirt,
-  Crosshair,
-  Sparkles,
-  Car,
-  HandCoins,
-  Gift,
-  Users,
-  MoreHorizontal,
-}
 
 interface CategoryChartProps {
   transactions: Transaction[]
@@ -203,7 +172,7 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
             {/* Category Rows with Progress Bars */}
             <div className="space-y-3 pt-2">
               {displayedCategories.map((cat, idx) => {
-                const IconComp = iconMap[cat.icon] || Tag
+                const IconComp = getCategoryIcon(cat.icon)
                 return (
                   <div key={idx} className="space-y-1.5 group">
                     <div className="flex items-center justify-between text-xs">

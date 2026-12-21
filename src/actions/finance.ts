@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getCycleForDate, projectInstallmentCycles } from '@/lib/billing'
-import { PaymentMethod, TransactionType } from '@/types/database.types'
+import { CategoryType, PaymentMethod, TransactionType } from '@/types/database.types'
 
 /**
  * Obtém o usuário atualmente autenticado ou lança um erro amigável
@@ -1078,4 +1078,254 @@ export async function replicateRecurringSubscriptionsAction(
     count: insertPayloads.length,
     message: `${insertPayloads.length} assinatura(s) lançada(s) com sucesso para o ciclo!`,
   }
+}
+
+const VALID_CATEGORY_TYPES = new Set<CategoryType>(['expense', 'income', 'both'])
+const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
+
+/**
+ * Cria uma nova categoria financeira isolada para o usuário autenticado.
+ */
+export async function createCategoryAction(params: {
+  name: string
+  type: CategoryType
+  color: string
+  icon: string
+}) {
+  const supabase = await createClient()
+  const user = await getAuthenticatedUser(supabase)
+
+  const trimmedName = params.name.trim()
+  if (!trimmedName || trimmedName.length > 40) {
+    return {
+      success: false as const,
+      error: 'Informe um nome de categoria válido (entre 1 e 40 caracteres).',
+    }
+  }
+
+  if (!VALID_CATEGORY_TYPES.has(params.type)) {
+    return { success: false as const, error: 'Tipo de categoria inválido.' }
+  }
+
+  const safeColor = HEX_COLOR_REGEX.test(params.color) ? params.color : '#10b981'
+  const safeIcon = params.icon.trim() || 'Tag'
+
+  const { data: userCats, error: fetchErr } = await supabase
+    .from('categories')
+    .select('id, name')
+    .eq('user_id', user.id)
+
+  if (fetchErr) {
+    return { success: false as const, error: `Erro ao verificar categorias: ${fetchErr.message}` }
+  }
+
+  const duplicate = (userCats || []).some(
+    (c) => c.name.trim().toLowerCase() === trimmedName.toLowerCase()
+  )
+  if (duplicate) {
+    return {
+      success: false as const,
+      error: `Já existe uma categoria chamada "${trimmedName}".`,
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('categories')
+    .insert({
+      user_id: user.id,
+      name: trimmedName,
+      type: params.type,
+      color: safeColor,
+      icon: safeIcon,
+      is_default: false,
+    })
+    .select()
+    .single()
+
+  if (error || !data) {
+    return {
+      success: false as const,
+      error: `Erro ao criar categoria: ${error?.message || 'Erro desconhecido'}`,
+    }
+  }
+
+  revalidatePath('/')
+  return { success: true as const, category: data }
+}
+
+/**
+ * Atualiza uma categoria do usuário (nome, tipo, cor e ícone).
+ * Quando o nome muda, propaga o novo nome para transações e previsões existentes do usuário.
+ */
+export async function updateCategoryAction(
+  categoryId: string,
+  params: {
+    name: string
+    type: CategoryType
+    color: string
+    icon: string
+  }
+) {
+  const supabase = await createClient()
+  const user = await getAuthenticatedUser(supabase)
+
+  const trimmedName = params.name.trim()
+  if (!trimmedName || trimmedName.length > 40) {
+    return {
+      success: false as const,
+      error: 'Informe um nome de categoria válido (entre 1 e 40 caracteres).',
+    }
+  }
+
+  if (!VALID_CATEGORY_TYPES.has(params.type)) {
+    return { success: false as const, error: 'Tipo de categoria inválido.' }
+  }
+
+  const { data: existing, error: existingErr } = await supabase
+    .from('categories')
+    .select('*')
+    .eq('id', categoryId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+
+  if (existingErr || !existing) {
+    return { success: false as const, error: 'Categoria não encontrada na sua conta.' }
+  }
+
+  if (
+    existing.name.trim().toLowerCase() === 'outros' &&
+    trimmedName.toLowerCase() !== 'outros'
+  ) {
+    return {
+      success: false as const,
+      error: 'A categoria "Outros" é o destino padrão do sistema e não pode ser renomeada.',
+    }
+  }
+
+  const { data: userCats } = await supabase
+    .from('categories')
+    .select('id, name')
+    .eq('user_id', user.id)
+    .neq('id', categoryId)
+
+  const duplicate = (userCats || []).some(
+    (c) => c.name.trim().toLowerCase() === trimmedName.toLowerCase()
+  )
+  if (duplicate) {
+    return {
+      success: false as const,
+      error: `Já existe outra categoria chamada "${trimmedName}".`,
+    }
+  }
+
+  const safeColor = HEX_COLOR_REGEX.test(params.color) ? params.color : existing.color || '#10b981'
+  const safeIcon = params.icon.trim() || existing.icon || 'Tag'
+
+  const { data: updated, error: updateErr } = await supabase
+    .from('categories')
+    .update({
+      name: trimmedName,
+      type: params.type,
+      color: safeColor,
+      icon: safeIcon,
+    })
+    .eq('id', categoryId)
+    .eq('user_id', user.id)
+    .select()
+    .single()
+
+  if (updateErr || !updated) {
+    return {
+      success: false as const,
+      error: `Erro ao atualizar categoria: ${updateErr?.message || 'Erro desconhecido'}`,
+    }
+  }
+
+  // Propagar renomeação para lançamentos e previsões do usuário
+  if (existing.name !== trimmedName) {
+    const [{ error: txUpdateErr }, { error: fcUpdateErr }] = await Promise.all([
+      supabase
+        .from('transactions')
+        .update({ category: trimmedName })
+        .eq('user_id', user.id)
+        .eq('category', existing.name),
+      supabase
+        .from('forecast_items')
+        .update({ category: trimmedName })
+        .eq('user_id', user.id)
+        .eq('category', existing.name),
+    ])
+
+    if (txUpdateErr || fcUpdateErr) {
+      return {
+        success: false as const,
+        error: `Categoria atualizada, mas falhou ao migrar lançamentos: ${txUpdateErr?.message || fcUpdateErr?.message}`,
+      }
+    }
+  }
+
+  revalidatePath('/')
+  return { success: true as const, category: updated }
+}
+
+/**
+ * Exclui uma categoria do usuário e realoca transações e previsões vinculadas para "Outros".
+ */
+export async function deleteCategoryAction(categoryId: string) {
+  const supabase = await createClient()
+  const user = await getAuthenticatedUser(supabase)
+
+  const { data: existing, error: existingErr } = await supabase
+    .from('categories')
+    .select('*')
+    .eq('id', categoryId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+
+  if (existingErr || !existing) {
+    return { success: false as const, error: 'Categoria não encontrada na sua conta.' }
+  }
+
+  if (existing.name.trim().toLowerCase() === 'outros') {
+    return {
+      success: false as const,
+      error: 'A categoria "Outros" é o padrão de realocação e não pode ser excluída.',
+    }
+  }
+
+  const [{ error: txMoveErr }, { error: fcMoveErr }] = await Promise.all([
+    supabase
+      .from('transactions')
+      .update({ category: 'Outros' })
+      .eq('user_id', user.id)
+      .eq('category', existing.name),
+    supabase
+      .from('forecast_items')
+      .update({ category: 'Outros' })
+      .eq('user_id', user.id)
+      .eq('category', existing.name),
+  ])
+
+  if (txMoveErr || fcMoveErr) {
+    return {
+      success: false as const,
+      error: `Erro ao mover lançamentos para "Outros": ${txMoveErr?.message || fcMoveErr?.message}`,
+    }
+  }
+
+  const { error: deleteErr } = await supabase
+    .from('categories')
+    .delete()
+    .eq('id', categoryId)
+    .eq('user_id', user.id)
+
+  if (deleteErr) {
+    return {
+      success: false as const,
+      error: `Erro ao excluir categoria: ${deleteErr.message}`,
+    }
+  }
+
+  revalidatePath('/')
+  return { success: true as const }
 }

@@ -348,7 +348,7 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
                   type="button"
                   onClick={() => setIsProfileOpen(true)}
                   className="flex items-center gap-1.5 sm:gap-2 hover:opacity-85 transition-opacity cursor-pointer group text-left"
-                  title="Configurar Perfil (Nome, Foto, Senha)"
+                  title="Configurações (Perfil, Categorias e Senha)"
                 >
                   <div className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-xs flex items-center justify-center shrink-0 uppercase select-none shadow-sm overflow-hidden group-hover:border-emerald-400/60 transition-colors">
                     {currentUser.avatarUrl ? (
@@ -652,6 +652,7 @@ export function DashboardShell({ initialData }: DashboardShellProps) {
         <ProfileModal
           isOpen={isProfileOpen}
           onClose={() => setIsProfileOpen(false)}
+          categories={categories}
           currentUser={currentUser}
         />
       )}
