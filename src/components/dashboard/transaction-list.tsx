@@ -12,23 +12,6 @@ import {
   Banknote,
   Calendar,
   Layers,
-  Utensils,
-  Gamepad2,
-  Tv,
-  Receipt,
-  Spade,
-  HeartPulse,
-  Shirt,
-  Crosshair,
-  Sparkles,
-  Car,
-  HandCoins,
-  Gift,
-  MoreHorizontal,
-  Briefcase,
-  TrendingUp,
-  Laptop,
-  Tag,
   FileSpreadsheet,
   FileDown,
   RefreshCw,
@@ -43,6 +26,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
+import { getCategoryIcon, getTransactionCategories } from '@/lib/category-icons'
 import { Transaction, Category } from '@/types/finance'
 import { deleteTransactionAction } from '@/actions/finance'
 
@@ -53,26 +37,6 @@ const ReplicateSubscriptionsModal = dynamic(
     ),
   { ssr: false }
 )
-
-const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
-  Utensils,
-  Gamepad2,
-  Tv,
-  Receipt,
-  Spade,
-  HeartPulse,
-  Shirt,
-  Crosshair,
-  Sparkles,
-  Car,
-  HandCoins,
-  Gift,
-  Users,
-  MoreHorizontal,
-  Briefcase,
-  TrendingUp,
-  Laptop,
-}
 
 interface TransactionListProps {
   transactions: Transaction[]
@@ -188,7 +152,9 @@ export const TransactionList = memo(function TransactionList({
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const matchesDesc = tx.description.toLowerCase().includes(query)
-        const matchesCat = tx.category.toLowerCase().includes(query)
+        const matchesCat = getTransactionCategories(tx).some((c) =>
+          c.toLowerCase().includes(query)
+        )
         const matchesDebtor = tx.debtor_name?.toLowerCase().includes(query)
         return matchesDesc || matchesCat || matchesDebtor
       }
@@ -233,7 +199,7 @@ export const TransactionList = memo(function TransactionList({
 
     const map = new Map<string, Transaction[]>()
     processedTransactions.forEach((tx) => {
-      const cat = tx.category || 'Outros'
+      const cat = getTransactionCategories(tx)[0]
       const list = map.get(cat) || []
       list.push(tx)
       map.set(cat, list)
@@ -295,8 +261,10 @@ export const TransactionList = memo(function TransactionList({
 
   // Renderizador de um único card de transação
   const renderTransactionCard = (tx: Transaction) => {
-    const catInfo = categoryMap.get(tx.category)
-    const IconComp = catInfo?.icon && iconMap[catInfo.icon] ? iconMap[catInfo.icon] : Tag
+    const txCategories = getTransactionCategories(tx)
+    const primaryCat = txCategories[0]
+    const extraCats = txCategories.slice(1)
+    const catInfo = categoryMap.get(primaryCat)
     const catColor = catInfo?.color || '#10b981'
     const isIncome = tx.type === 'income'
     const isCredit = tx.payment_method === 'credit'
@@ -322,7 +290,7 @@ export const TransactionList = memo(function TransactionList({
               border: `1px solid ${catColor}35`,
             }}
           >
-            <IconComp className="h-4 w-4" />
+            {React.createElement(getCategoryIcon(catInfo?.icon), { className: 'h-4 w-4' })}
           </div>
 
           <div className="min-w-0 space-y-1">
@@ -388,13 +356,36 @@ export const TransactionList = memo(function TransactionList({
               )}
             </div>
 
-            <div className="flex items-center gap-2 text-[11px] text-slate-400">
-              <span className="flex items-center gap-1">
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-[11px] text-slate-400">
+              <span className="flex items-center gap-1 shrink-0">
                 <Calendar className="h-3 w-3" />
                 {formatDate(tx.date)}
               </span>
               <span>•</span>
-              <span className="truncate max-w-[100px]">{tx.category}</span>
+              <span className="truncate max-w-[110px]">{primaryCat}</span>
+              {extraCats.map((extraCat) => {
+                const extraColor = categoryMap.get(extraCat)?.color || '#94a3b8'
+                return (
+                  <button
+                    key={extraCat}
+                    type="button"
+                    onClick={() =>
+                      setSearchTerm((prev) =>
+                        prev.toLowerCase() === extraCat.toLowerCase() ? '' : extraCat
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-medium border whitespace-nowrap shrink-0 cursor-pointer hover:brightness-125 transition-all"
+                    style={{
+                      backgroundColor: `${extraColor}18`,
+                      color: extraColor,
+                      borderColor: `${extraColor}40`,
+                    }}
+                    title={`Filtrar por ${extraCat}`}
+                  >
+                    <span>+ {extraCat}</span>
+                  </button>
+                )
+              })}
               <span>•</span>
               <span
                 className={`inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.2 rounded ${
@@ -744,7 +735,7 @@ export const TransactionList = memo(function TransactionList({
         {processedTransactions.length === 0 ? (
           <div className="py-12 text-center space-y-2">
             <div className="h-12 w-12 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center mx-auto text-slate-500">
-              <Receipt className="h-6 w-6" />
+              <Layers className="h-6 w-6" />
             </div>
             <p className="text-sm font-medium text-slate-300">Nenhuma movimentação encontrada</p>
             <p className="text-xs text-slate-500">
@@ -784,7 +775,6 @@ export const TransactionList = memo(function TransactionList({
           <div className="space-y-4 pt-1">
             {displayedCategoryGroups.map((group) => {
               const catInfo = categoryMap.get(group.catName)
-              const IconComp = catInfo?.icon && iconMap[catInfo.icon] ? iconMap[catInfo.icon] : Tag
               const catColor = catInfo?.color || '#10b981'
               const isCollapsed = collapsedCategories[group.catName]
 
@@ -807,7 +797,7 @@ export const TransactionList = memo(function TransactionList({
                           border: `1px solid ${catColor}35`,
                         }}
                       >
-                        <IconComp className="h-4 w-4" />
+                        {React.createElement(getCategoryIcon(catInfo?.icon), { className: 'h-4 w-4' })}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">

@@ -2,6 +2,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { Transaction } from '@/types/finance'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { getTransactionCategories } from '@/lib/category-icons'
 import { BillingCycleInfo } from '@/lib/billing'
 
 export type PdfSortMode = 'by_date' | 'by_category'
@@ -88,7 +89,7 @@ export async function generateInvoicePdf(
     const tableRows = sortedTxs.map((tx) => [
       formatDate(tx.date),
       tx.description,
-      tx.category,
+      getTransactionCategories(tx).join(' + '),
       tx.is_third_party
         ? tx.third_party_amount && Number(tx.third_party_amount) < Number(tx.amount)
           ? `Dividido (${tx.debtor_name || 'Terceiro'}: ${formatCurrency(Number(tx.third_party_amount))})`
@@ -125,9 +126,10 @@ export async function generateInvoicePdf(
     // Agrupar
     const categoriesMap = new Map<string, Transaction[]>()
     transactions.forEach((tx) => {
-      const list = categoriesMap.get(tx.category) || []
+      const primaryCat = getTransactionCategories(tx)[0]
+      const list = categoriesMap.get(primaryCat) || []
       list.push(tx)
-      categoriesMap.set(tx.category, list)
+      categoriesMap.set(primaryCat, list)
     })
 
     const categoriesList = Array.from(categoriesMap.entries()).map(([cat, items]) => {
@@ -183,10 +185,13 @@ export async function generateInvoicePdf(
     const detailedRows: string[][] = []
     categoriesList.forEach((c) => {
       c.items.forEach((tx) => {
+        const extraCats = getTransactionCategories(tx).slice(1)
+        const descWithExtras =
+          extraCats.length > 0 ? `${tx.description} [+ ${extraCats.join(', ')}]` : tx.description
         detailedRows.push([
           c.category,
           formatDate(tx.date),
-          tx.description,
+          descWithExtras,
           tx.is_third_party
             ? tx.third_party_amount && Number(tx.third_party_amount) < Number(tx.amount)
               ? `Dividido (${tx.debtor_name || 'Terceiro'}: ${formatCurrency(Number(tx.third_party_amount))})`

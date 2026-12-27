@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { normalizeCategoryList } from '@/lib/category-icons'
 import { Transaction, Category } from '@/types/finance'
 import {
   parseAndConciliateNubankCSV,
@@ -70,6 +71,7 @@ export function CSVConciliatorModal({
       rawTitle: string
       cleanTitle: string
       category: string
+      extraCategories: string[]
       amount: number
       isThirdParty: boolean
       debtorName: string
@@ -108,6 +110,7 @@ export function CSVConciliatorModal({
           rawTitle: item.raw.title,
           cleanTitle: item.suggestedName,
           category: item.suggestedCategory,
+          extraCategories: [],
           amount: item.raw.amount,
           isThirdParty: false,
           debtorName: '',
@@ -146,10 +149,25 @@ export function CSVConciliatorModal({
   const updatePendingItem = (
     id: string,
     field: string,
-    value: string | boolean | number
+    value: string | boolean | number | string[]
   ) => {
     setPendingItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+    )
+  }
+
+  const togglePendingExtraCategory = (id: string, catName: string) => {
+    setPendingItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item
+        const exists = item.extraCategories.includes(catName)
+        return {
+          ...item,
+          extraCategories: exists
+            ? item.extraCategories.filter((c) => c !== catName)
+            : [...item.extraCategories, catName],
+        }
+      })
     )
   }
 
@@ -170,19 +188,26 @@ export function CSVConciliatorModal({
     setErrorMessage(null)
 
     try {
-      const payload = selectedItems.map((item) => ({
-        type: 'expense' as const,
-        description: item.cleanTitle.trim() || item.rawTitle,
-        amount: item.amount,
-        date: item.date,
-        payment_method: 'credit' as const,
-        category: item.category || 'Outros',
-        is_third_party: item.isThirdParty,
-        debtor_name: item.isThirdParty && item.debtorName ? item.debtorName.trim() : null,
-        billing_cycle: currentCycleId,
-        installment_current: item.installmentCurrent || 1,
-        installment_total: item.installmentTotal || 1,
-      }))
+      const payload = selectedItems.map((item) => {
+        const categoriesList = normalizeCategoryList([
+          item.category || 'Outros',
+          ...item.extraCategories,
+        ])
+        return {
+          type: 'expense' as const,
+          description: item.cleanTitle.trim() || item.rawTitle,
+          amount: item.amount,
+          date: item.date,
+          payment_method: 'credit' as const,
+          category: categoriesList[0],
+          categories: categoriesList,
+          is_third_party: item.isThirdParty,
+          debtor_name: item.isThirdParty && item.debtorName ? item.debtorName.trim() : null,
+          billing_cycle: currentCycleId,
+          installment_current: item.installmentCurrent || 1,
+          installment_total: item.installmentTotal || 1,
+        }
+      })
 
       await batchCreateTransactionsAction(payload)
       setSuccessMessage(
@@ -537,6 +562,41 @@ export function CSVConciliatorModal({
                                       )}
                                     </div>
                                   </div>
+                                </div>
+
+                                {/* Categorias Extras (Opcional) */}
+                                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-0.5">
+                                  <span className="text-[10px] text-slate-500 whitespace-nowrap shrink-0">
+                                    Extras:
+                                  </span>
+                                  {categories
+                                    .filter((c) => c.name !== item.category && (c.type === 'both' || c.type === 'expense'))
+                                    .map((cat) => {
+                                      const isExtraSelected = item.extraCategories.includes(cat.name)
+                                      const catColor = cat.color || '#10b981'
+                                      return (
+                                        <button
+                                          key={cat.id}
+                                          type="button"
+                                          onClick={() => togglePendingExtraCategory(item.id, cat.name)}
+                                          className={`h-6 px-2 rounded-md text-[10px] font-medium border whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                                            isExtraSelected
+                                              ? 'font-semibold text-white'
+                                              : 'bg-[#151c2e] border-white/[0.06] text-slate-400 hover:text-white'
+                                          }`}
+                                          style={
+                                            isExtraSelected
+                                              ? {
+                                                  backgroundColor: `${catColor}25`,
+                                                  borderColor: `${catColor}80`,
+                                                }
+                                              : undefined
+                                          }
+                                        >
+                                          + {cat.name}
+                                        </button>
+                                      )
+                                    })}
                                 </div>
                               </div>
                             </div>

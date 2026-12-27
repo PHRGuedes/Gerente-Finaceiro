@@ -61,6 +61,7 @@ export interface Database {
           date: string
           payment_method: PaymentMethod
           category: string
+          categories?: string[]
           is_third_party: boolean
           debtor_name: string | null
           third_party_amount: number | null
@@ -80,6 +81,7 @@ export interface Database {
           date?: string
           payment_method: PaymentMethod
           category: string
+          categories?: string[]
           is_third_party?: boolean
           debtor_name?: string | null
           third_party_amount?: number | null
@@ -99,6 +101,7 @@ export interface Database {
           date?: string
           payment_method?: PaymentMethod
           category?: string
+          categories?: string[]
           is_third_party?: boolean
           debtor_name?: string | null
           third_party_amount?: number | null

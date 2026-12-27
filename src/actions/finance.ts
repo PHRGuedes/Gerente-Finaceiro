@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getCycleForDate, projectInstallmentCycles } from '@/lib/billing'
+import { normalizeCategoryList } from '@/lib/category-icons'
 import { CategoryType, PaymentMethod, TransactionType } from '@/types/database.types'
 
 /**
@@ -70,6 +71,7 @@ export async function createTransactionAction(formData: {
   date: string
   payment_method: PaymentMethod
   category: string
+  categories?: string[]
   is_third_party?: boolean
   debtor_name?: string | null
   third_party_amount?: number | null
@@ -101,6 +103,8 @@ export async function createTransactionAction(formData: {
       : 1
   const closingDay = Number(user.user_metadata?.closing_day) || 4
   const base_cycle = formData.billing_cycle || getCycleForDate(formData.date, closingDay)
+  const categoriesList = normalizeCategoryList(formData.categories, formData.category)
+  const primaryCategory = categoriesList[0]
 
   // 1. Projeção das parcelas (da parcela atual até a última)
   const projections = projectInstallmentCycles(
@@ -130,7 +134,8 @@ export async function createTransactionAction(formData: {
       amount: formData.amount,
       date: proj.projectedDate,
       payment_method: formData.payment_method,
-      category: formData.category,
+      category: primaryCategory,
+      categories: categoriesList,
       is_third_party,
       debtor_name,
       third_party_amount,
@@ -641,6 +646,7 @@ export async function batchCreateTransactionsAction(
     date: string
     payment_method: PaymentMethod
     category: string
+    categories?: string[]
     is_third_party: boolean
     debtor_name?: string | null
     third_party_amount?: number | null
@@ -665,6 +671,8 @@ export async function batchCreateTransactionsAction(
 
     const instCurrent = item.installment_current && item.installment_current >= 1 ? item.installment_current : 1
     const instTotal = item.installment_total && item.installment_total >= 1 ? item.installment_total : 1
+    const categoriesList = normalizeCategoryList(item.categories, item.category)
+    const primaryCategory = categoriesList[0]
 
     const { data: tx, error } = await supabase
       .from('transactions')
@@ -675,7 +683,8 @@ export async function batchCreateTransactionsAction(
         amount: item.amount,
         date: item.date,
         payment_method: item.payment_method,
-        category: item.category,
+        category: primaryCategory,
+        categories: categoriesList,
         is_third_party: item.is_third_party,
         debtor_name: item.is_third_party && item.debtor_name ? item.debtor_name.trim() : null,
         third_party_amount: thirdPartyAmount,
@@ -761,6 +770,7 @@ export async function updateTransactionAction(
     date: string
     payment_method: PaymentMethod
     category: string
+    categories?: string[]
     is_third_party?: boolean
     debtor_name?: string | null
     third_party_amount?: number | null
@@ -806,13 +816,17 @@ export async function updateTransactionAction(
       ? getCycleForDate(formData.date, closingDay)
       : oldTx.billing_cycle || getCycleForDate(formData.date, closingDay)
 
+  const categoriesList = normalizeCategoryList(formData.categories, formData.category)
+  const primaryCategory = categoriesList[0]
+
   const updatePayload: Record<string, unknown> = {
     type: formData.type,
     description: formData.description.trim(),
     amount: formData.amount,
     date: formData.date,
     payment_method: formData.payment_method,
-    category: formData.category,
+    category: primaryCategory,
+    categories: categoriesList,
     is_third_party,
     debtor_name,
     third_party_amount,
@@ -1059,6 +1073,7 @@ export async function replicateRecurringSubscriptionsAction(
       date: newDate,
       payment_method: orig.payment_method,
       category: orig.category,
+      categories: normalizeCategoryList(orig.categories, orig.category),
       is_third_party: orig.is_third_party,
       debtor_name: orig.debtor_name,
       third_party_amount: orig.third_party_amount,
@@ -1082,6 +1097,40 @@ export async function replicateRecurringSubscriptionsAction(
 
 const VALID_CATEGORY_TYPES = new Set<CategoryType>(['expense', 'income', 'both'])
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
+
+/**
+ * Busca todas as transações do usuário que contenham determinada categoria
+ * tanto no array `categories` quanto no campo legado `category`.
+ */
+async function fetchUserTransactionsByCategory(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  categoryName: string
+) {
+  const [{ data: matchingTxs, error: containsErr }, { data: legacyTxs, error: legacyErr }] =
+    await Promise.all([
+      supabase
+        .from('transactions')
+        .select('id, category, categories')
+        .eq('user_id', userId)
+        .contains('categories', [categoryName]),
+      supabase
+        .from('transactions')
+        .select('id, category, categories')
+        .eq('user_id', userId)
+        .eq('category', categoryName),
+    ])
+
+  if (containsErr || legacyErr) {
+    throw new Error(containsErr?.message || legacyErr?.message || 'Erro ao buscar transações')
+  }
+
+  const mergedMap = new Map<string, { id: string; category: string; categories?: string[] }>()
+  for (const row of [...(matchingTxs || []), ...(legacyTxs || [])]) {
+    mergedMap.set(row.id, row)
+  }
+  return Array.from(mergedMap.values())
+}
 
 /**
  * Cria uma nova categoria financeira isolada para o usuário autenticado.
@@ -1243,23 +1292,50 @@ export async function updateCategoryAction(
 
   // Propagar renomeação para lançamentos e previsões do usuário
   if (existing.name !== trimmedName) {
-    const [{ error: txUpdateErr }, { error: fcUpdateErr }] = await Promise.all([
-      supabase
-        .from('transactions')
-        .update({ category: trimmedName })
-        .eq('user_id', user.id)
-        .eq('category', existing.name),
-      supabase
-        .from('forecast_items')
-        .update({ category: trimmedName })
-        .eq('user_id', user.id)
-        .eq('category', existing.name),
-    ])
+    try {
+      const [matchingRows, { error: fcUpdateErr }] = await Promise.all([
+        fetchUserTransactionsByCategory(supabase, user.id, existing.name),
+        supabase
+          .from('forecast_items')
+          .update({ category: trimmedName })
+          .eq('user_id', user.id)
+          .eq('category', existing.name),
+      ])
 
-    if (txUpdateErr || fcUpdateErr) {
+      if (fcUpdateErr) {
+        return {
+          success: false as const,
+          error: `Categoria atualizada, mas falhou ao migrar previsões: ${fcUpdateErr.message}`,
+        }
+      }
+
+      for (const row of matchingRows) {
+        const currentList = normalizeCategoryList(row.categories, row.category)
+        const renamedList = normalizeCategoryList(
+          currentList.map((c) => (c === existing.name ? trimmedName : c))
+        )
+        const { error: rowUpdateErr } = await supabase
+          .from('transactions')
+          .update({
+            category: renamedList[0],
+            categories: renamedList,
+          })
+          .eq('id', row.id)
+          .eq('user_id', user.id)
+
+        if (rowUpdateErr) {
+          return {
+            success: false as const,
+            error: `Categoria atualizada, mas falhou ao migrar lançamento: ${rowUpdateErr.message}`,
+          }
+        }
+      }
+    } catch (err) {
       return {
         success: false as const,
-        error: `Categoria atualizada, mas falhou ao migrar lançamentos: ${txUpdateErr?.message || fcUpdateErr?.message}`,
+        error: `Categoria atualizada, mas falhou ao migrar lançamentos: ${
+          err instanceof Error ? err.message : 'Erro desconhecido'
+        }`,
       }
     }
   }
@@ -1293,23 +1369,49 @@ export async function deleteCategoryAction(categoryId: string) {
     }
   }
 
-  const [{ error: txMoveErr }, { error: fcMoveErr }] = await Promise.all([
-    supabase
-      .from('transactions')
-      .update({ category: 'Outros' })
-      .eq('user_id', user.id)
-      .eq('category', existing.name),
-    supabase
-      .from('forecast_items')
-      .update({ category: 'Outros' })
-      .eq('user_id', user.id)
-      .eq('category', existing.name),
-  ])
+  try {
+    const [matchingRows, { error: fcMoveErr }] = await Promise.all([
+      fetchUserTransactionsByCategory(supabase, user.id, existing.name),
+      supabase
+        .from('forecast_items')
+        .update({ category: 'Outros' })
+        .eq('user_id', user.id)
+        .eq('category', existing.name),
+    ])
 
-  if (txMoveErr || fcMoveErr) {
+    if (fcMoveErr) {
+      return {
+        success: false as const,
+        error: `Erro ao mover previsões para "Outros": ${fcMoveErr.message}`,
+      }
+    }
+
+    for (const row of matchingRows) {
+      const currentList = normalizeCategoryList(row.categories, row.category)
+      const remaining = currentList.filter((c) => c !== existing.name)
+      const nextList = remaining.length > 0 ? remaining : ['Outros']
+      const { error: rowMoveErr } = await supabase
+        .from('transactions')
+        .update({
+          category: nextList[0],
+          categories: nextList,
+        })
+        .eq('id', row.id)
+        .eq('user_id', user.id)
+
+      if (rowMoveErr) {
+        return {
+          success: false as const,
+          error: `Erro ao atualizar lançamentos vinculados: ${rowMoveErr.message}`,
+        }
+      }
+    }
+  } catch (err) {
     return {
       success: false as const,
-      error: `Erro ao mover lançamentos para "Outros": ${txMoveErr?.message || fcMoveErr?.message}`,
+      error: `Erro ao mover lançamentos para "Outros": ${
+        err instanceof Error ? err.message : 'Erro desconhecido'
+      }`,
     }
   }
 

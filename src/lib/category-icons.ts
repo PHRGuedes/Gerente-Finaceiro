@@ -31,6 +31,7 @@ import {
   CreditCard,
   Smartphone,
   PawPrint,
+  Heart,
 } from 'lucide-react'
 
 export interface CategoryIconOption {
@@ -56,6 +57,7 @@ export const CATEGORY_ICON_OPTIONS: CategoryIconOption[] = [
   { name: 'Shirt', label: 'Roupas', icon: Shirt },
   { name: 'Sparkles', label: 'Cuidados', icon: Sparkles },
   { name: 'Gift', label: 'Presente', icon: Gift },
+  { name: 'Heart', label: 'Coração / Pessoa', icon: Heart },
   { name: 'Plane', label: 'Viagem', icon: Plane },
   { name: 'BookOpen', label: 'Educação', icon: BookOpen },
   { name: 'Wrench', label: 'Serviços', icon: Wrench },
@@ -80,6 +82,46 @@ export const CATEGORY_ICON_MAP: Record<string, LucideIcon> = Object.fromEntries(
 export function getCategoryIcon(iconName?: string | null): LucideIcon {
   if (!iconName) return Tag
   return CATEGORY_ICON_MAP[iconName] || Tag
+}
+
+/**
+ * Normaliza uma lista de categorias preservando ordem e removendo duplicatas/vazios.
+ */
+export function normalizeCategoryList(
+  categories?: string[] | null,
+  fallbackCategory?: string | null
+): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  const candidates = [
+    ...(Array.isArray(categories) ? categories : []),
+    ...(fallbackCategory ? [fallbackCategory] : []),
+  ]
+
+  for (const raw of candidates) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : ''
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+  }
+
+  return result.length > 0 ? result : ['Outros']
+}
+
+/**
+ * Retorna todas as categorias associadas a uma transação (1ª = principal, 2ª+ = extras).
+ */
+export function getTransactionCategories(tx: {
+  category?: string | null
+  categories?: string[] | null
+}): string[] {
+  if (Array.isArray(tx.categories) && tx.categories.length > 0) {
+    return normalizeCategoryList(tx.categories, tx.category)
+  }
+  return normalizeCategoryList(null, tx.category)
 }
 
 export const CATEGORY_COLOR_PALETTE = [

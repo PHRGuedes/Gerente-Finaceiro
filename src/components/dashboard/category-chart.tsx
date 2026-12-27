@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { formatCurrency } from '@/lib/utils'
-import { getCategoryIcon } from '@/lib/category-icons'
+import { getCategoryIcon, getTransactionCategories } from '@/lib/category-icons'
 import { Transaction, Category } from '@/types/finance'
 
 interface CategoryChartProps {
@@ -19,6 +19,7 @@ interface CategoryChartProps {
 
 export const CategoryChart = memo(function CategoryChart({ transactions, categories }: CategoryChartProps) {
   const [viewMode, setViewMode] = useState<'own' | 'all'>('own')
+  const [categoryScope, setCategoryScope] = useState<'primary' | 'all_tags'>('primary')
   const [isExpanded, setIsExpanded] = useState(false)
   const PREVIEW_LIMIT = 4
 
@@ -29,7 +30,7 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
     return map
   }, [categories])
 
-  // Agrupamento de despesas por categoria (respeitando Gasto Próprio vs Geral)
+  // Agrupamento de despesas por categoria (respeitando Gasto Próprio vs Geral e Principais vs Todas/Extras)
   const { categoryStats, totalExpenses } = useMemo(() => {
     const expenses = transactions.filter((tx) => tx.type === 'expense')
     const map = new Map<string, number>()
@@ -49,8 +50,13 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
 
       if (effectiveAmount > 0) {
         total += effectiveAmount
-        const current = map.get(tx.category) || 0
-        map.set(tx.category, current + effectiveAmount)
+        const txCats = getTransactionCategories(tx)
+        const targetCats = categoryScope === 'primary' ? [txCats[0]] : txCats
+
+        targetCats.forEach((catName) => {
+          const current = map.get(catName) || 0
+          map.set(catName, current + effectiveAmount)
+        })
       }
     })
 
@@ -69,7 +75,7 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
       .sort((a, b) => b.amount - a.amount)
 
     return { categoryStats: stats, totalExpenses: total }
-  }, [transactions, categoryMap, viewMode])
+  }, [transactions, categoryMap, viewMode, categoryScope])
 
   const displayedCategories = useMemo(() => {
     if (isExpanded) return categoryStats
@@ -124,7 +130,7 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
           <button
             type="button"
             onClick={() => setViewMode('own')}
-            className={`py-1.5 px-2.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
+            className={`h-8 px-2.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
               viewMode === 'own'
                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold'
                 : 'text-slate-400 hover:text-white'
@@ -135,13 +141,39 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
           <button
             type="button"
             onClick={() => setViewMode('all')}
-            className={`py-1.5 px-2.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
+            className={`h-8 px-2.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
               viewMode === 'all'
                 ? 'bg-white/10 text-white border border-white/15 font-semibold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             Geral (c/ Notinhas)
+          </button>
+        </div>
+
+        {/* Seletor Principais (1ª) vs Todas / Extras */}
+        <div className="grid grid-cols-2 gap-1 p-1 bg-[#111726] rounded-xl border border-white/[0.08] text-xs">
+          <button
+            type="button"
+            onClick={() => setCategoryScope('primary')}
+            className={`h-8 px-2.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
+              categoryScope === 'primary'
+                ? 'bg-white/10 text-white border border-white/15 font-semibold'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Principais (1ª)
+          </button>
+          <button
+            type="button"
+            onClick={() => setCategoryScope('all_tags')}
+            className={`h-8 px-2.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap ${
+              categoryScope === 'all_tags'
+                ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Todas / Extras
           </button>
         </div>
       </CardHeader>
@@ -154,20 +186,26 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Visual Stacked Bar */}
-            <div className="h-3 w-full rounded-full bg-white/[0.04] overflow-hidden flex shadow-inner">
-              {categoryStats.map((cat, idx) => (
-                <div
-                  key={idx}
-                  title={`${cat.name}: ${cat.percentage.toFixed(1)}%`}
-                  style={{
-                    width: `${cat.percentage}%`,
-                    backgroundColor: cat.color,
-                  }}
-                  className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full hover:brightness-125"
-                />
-              ))}
-            </div>
+            {/* Visual Stacked Bar (apenas no modo Principais, onde soma = 100%) */}
+            {categoryScope === 'primary' ? (
+              <div className="h-3 w-full rounded-full bg-white/[0.04] overflow-hidden flex shadow-inner">
+                {categoryStats.map((cat, idx) => (
+                  <div
+                    key={idx}
+                    title={`${cat.name}: ${cat.percentage.toFixed(1)}%`}
+                    style={{
+                      width: `${cat.percentage}%`,
+                      backgroundColor: cat.color,
+                    }}
+                    className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full hover:brightness-125"
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400 bg-white/[0.02] border border-white/[0.06] rounded-lg px-2.5 py-1.5">
+                Acumulado por categoria incluindo tags secundárias (um item com 2 categorias conta em ambas sem inflar o total real).
+              </p>
+            )}
 
             {/* Category Rows with Progress Bars */}
             <div className="space-y-3 pt-2">
@@ -206,7 +244,7 @@ export const CategoryChart = memo(function CategoryChart({ transactions, categor
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{
-                          width: `${cat.percentage}%`,
+                          width: `${Math.min(100, cat.percentage)}%`,
                           backgroundColor: cat.color,
                         }}
                       />

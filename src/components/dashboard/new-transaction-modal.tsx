@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatCurrency } from '@/lib/utils'
+import { getCategoryIcon, getTransactionCategories } from '@/lib/category-icons'
 import { Category, Transaction } from '@/types/finance'
 import { PaymentMethod, TransactionType } from '@/types/database.types'
 import { createTransactionAction, updateTransactionAction } from '@/actions/finance'
@@ -58,7 +59,9 @@ export function NewTransactionModal({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     editingTransaction?.payment_method || 'pix'
   )
-  const [category, setCategory] = useState(editingTransaction?.category || '')
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
+    editingTransaction ? getTransactionCategories(editingTransaction) : []
+  )
   const [isThirdParty, setIsThirdParty] = useState(
     Boolean(editingTransaction?.is_third_party)
   )
@@ -127,6 +130,30 @@ export function NewTransactionModal({
     (c) => c.type === 'both' || c.type === type
   )
 
+  const handleTypeChange = (nextType: TransactionType) => {
+    setType(nextType)
+    const allowed = new Set(
+      categories
+        .filter((c) => c.type === 'both' || c.type === nextType)
+        .map((c) => c.name.toLowerCase())
+    )
+    setSelectedCategories((prev) => prev.filter((name) => allowed.has(name.toLowerCase())))
+    if (nextType === 'income') {
+      setIsThirdParty(false)
+      setInstallmentTotal('1')
+    }
+  }
+
+  const toggleCategory = (catName: string) => {
+    setSelectedCategories((prev) => {
+      const exists = prev.some((c) => c.toLowerCase() === catName.toLowerCase())
+      if (exists) {
+        return prev.filter((c) => c.toLowerCase() !== catName.toLowerCase())
+      }
+      return [...prev, catName]
+    })
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMsg('')
@@ -141,8 +168,8 @@ export function NewTransactionModal({
       return
     }
 
-    if (!category) {
-      setErrorMsg('Selecione uma categoria.')
+    if (selectedCategories.length === 0) {
+      setErrorMsg('Selecione pelo menos uma categoria.')
       return
     }
 
@@ -189,7 +216,8 @@ export function NewTransactionModal({
           amount: parsedAmount,
           date,
           payment_method: paymentMethod,
-          category,
+          category: selectedCategories[0],
+          categories: selectedCategories,
           is_third_party: isThirdParty,
           debtor_name: isThirdParty ? debtorName.trim() : null,
           third_party_amount: finalThirdPartyAmount,
@@ -202,7 +230,8 @@ export function NewTransactionModal({
           amount: parsedAmount,
           date,
           payment_method: paymentMethod,
-          category,
+          category: selectedCategories[0],
+          categories: selectedCategories,
           is_third_party: isThirdParty,
           debtor_name: isThirdParty ? debtorName.trim() : null,
           third_party_amount: finalThirdPartyAmount,
@@ -271,10 +300,7 @@ export function NewTransactionModal({
           <div className="grid grid-cols-2 gap-2 p-1 bg-[#151c2e] rounded-xl border border-white/[0.06]">
             <button
               type="button"
-              onClick={() => {
-                setType('expense')
-                setCategory('')
-              }}
+              onClick={() => handleTypeChange('expense')}
               className={`py-2 text-xs font-semibold rounded-lg transition-all ${
                 type === 'expense'
                   ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
@@ -285,12 +311,7 @@ export function NewTransactionModal({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setType('income')
-                setCategory('')
-                setIsThirdParty(false)
-                setInstallmentTotal('1')
-              }}
+              onClick={() => handleTypeChange('income')}
               className={`py-2 text-xs font-semibold rounded-lg transition-all ${
                 type === 'income'
                   ? 'bg-emerald-500 text-black shadow-md shadow-emerald-500/20'
@@ -537,24 +558,67 @@ export function NewTransactionModal({
             </div>
           )}
 
-          {/* Categoria */}
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Categoria
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              required
-              className="w-full bg-[#151c2e] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500/60"
-            >
-              <option value="">Selecione uma categoria...</option>
-              {availableCategories.map((cat) => (
-                <option key={cat.id} value={cat.name}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
+          {/* Categorias (multi-seleção por chips: 1ª = principal, demais = secundárias) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-slate-300">
+                Categorias
+              </label>
+              <span className="text-[10px] text-slate-400">
+                {selectedCategories.length === 0
+                  ? '1ª selecionada = Principal'
+                  : selectedCategories.length === 1
+                  ? `Principal: ${selectedCategories[0]}`
+                  : `Principal: ${selectedCategories[0]} (+${selectedCategories.length - 1} extra)`}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 rounded-xl bg-[#111726]/80 border border-white/[0.08]">
+              {availableCategories.map((cat) => {
+                const selectedIndex = selectedCategories.findIndex(
+                  (c) => c.toLowerCase() === cat.name.toLowerCase()
+                )
+                const isSelected = selectedIndex >= 0
+                const catColor = cat.color || '#10b981'
+
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => toggleCategory(cat.name)}
+                    className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                      isSelected
+                        ? 'text-white font-semibold shadow-sm'
+                        : 'bg-[#151c2e] border-white/[0.07] text-slate-400 hover:text-white hover:border-white/20'
+                    }`}
+                    style={
+                      isSelected
+                        ? {
+                            backgroundColor: `${catColor}22`,
+                            borderColor: `${catColor}90`,
+                          }
+                        : undefined
+                    }
+                  >
+                    <span style={{ color: catColor }} className="inline-flex items-center shrink-0">
+                      {React.createElement(getCategoryIcon(cat.icon), { className: 'h-3.5 w-3.5' })}
+                    </span>
+                    <span>{cat.name}</span>
+                    {isSelected && (
+                      <span
+                        className="text-[10px] font-mono px-1.5 py-0.2 rounded font-bold shrink-0"
+                        style={{
+                          backgroundColor: catColor,
+                          color: '#090d15',
+                        }}
+                      >
+                        {selectedIndex === 0 ? '1ª' : `${selectedIndex + 1}ª`}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           {/* Opção de Compra Recorrente / Assinatura (para despesas) */}
